@@ -1231,7 +1231,7 @@ window.I18N_EN = {
 "+ file hourly các ngày sau (ngày": "+ the hourly file for later days (",
 "luôn lấy từ file hourly).": "always from the hourly file).",
 "Chưa có file hourly – bấm “Chọn file hourly…”": "No hourly file yet – click “Pick hourly file…”",
-"Không phải file hourly: cần sheet": "Not an hourly file: needs sheet",
+"Không phải file hourly: cần cột": "Not an hourly file: needs columns",
 "Chưa đọc được bản mới của file hourly": "Couldn't read the new version of the hourly file",
 "đang hiện bản trước": "showing the previous one",
 "File hourly chưa có dữ liệu": "The hourly file has no data yet",
