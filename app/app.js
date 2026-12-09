@@ -1938,7 +1938,14 @@ async function loadPerf(keepFilters) {
 const LOST_FORMULA = "Potential = Sessions × CVR × AOV baseline (ngày cùng thứ trong 8 tuần gần nhất, không dính listing issue / deal, cần ≥ 4 ngày); chưa đủ data → GMV trung bình/ngày 14 ngày trước. Est GMV lost = Potential − GMV thực tế, gán cho 1 nguyên nhân theo thứ tự Hết hàng → Mất buybox → Shipping → Giá → Unexplained";
 const lostCell = (x) => x.est_gmv_lost == null ? '<span class="muted">—</span>'
   : `${money(x.est_gmv_lost)}<div class="muted" style="font-size:11px">${esc(x.lost_cause || "")}</div>`;
-function pfToday(t, hd) {
+// The day each table's data is from (performance.py "days"): the raw data follows the timeframe; on the default timeframe
+// INELIGIBLE ASIN, ads_camp and the campaign cross sale read to their own newest day (the raw data trails ~3 days).
+const pfDay = (d) => `<b class="num" data-no-i18n>${d ? `${ddmm(d)}/${d.slice(0, 4)}` : "—"}</b>`;
+const pfSrc = (parts, style = "margin:6px 0 0") => {
+  const on = parts.filter((x) => x && x[1]);
+  return on.length ? `<p class="muted pf-src" style="font-size:12px;${style}">${on.map(([lbl, d]) => `<span>${lbl} ${pfDay(d)}</span>`).join(" · ")}</p>` : "";
+};
+function pfToday(t, hd, days = {}) {
   if (!t) return "";
   // the server scopes to PIC ∧ Sales Leader ∧ Product line; the SKU filter narrows every list here too
   t = { ...t, ...Object.fromEntries(["blocked_now", "blocked_new", "blocked_removed", "listing_new", "listing_resolved", "listing_open", "oos"]
@@ -1967,6 +1974,8 @@ function pfToday(t, hd) {
     </div>
     <div class="td-h" style="margin-top:12px">${title} <span class="td-n" data-xf-count>${arr.length}</span></div>
     ${note ? `<div class="muted" style="font-size:12px;margin:0 0 6px">${note}</div>` : ""}
+    ${pfSrc(key.startsWith("blocked") ? [["Data INELIGIBLE ASIN đến", t.blocked_day || days.ineligible]]
+      : key === "oos" ? [["Còn chi ads theo ads_camp ngày", t.oos_ads_day]] : [["Listing Issue cập nhật", days.listing]], "margin:0 0 6px")}
     <div class="tbl" style="max-height:320px"><table>
       <thead><tr><th>SKU</th><th>ASIN</th><th>Product name</th><th>Product line</th>${extra ? `<th>${extra}</th>` : ""}${open ? '<th>Từ ngày</th><th class="n">Số ngày</th>' : ""}${lost ? `<th class="n" title="${open ? "Cộng các ngày tồn đọng · " : ""}${LOST_FORMULA}">Est GMV lost</th>` : ""}</tr></thead>
       <tbody>${rows || `<tr><td colspan="${cols}" class="muted" style="text-align:center">No data</td></tr>`}</tbody></table></div>
@@ -2206,12 +2215,13 @@ function renderPerf() {
     </div>`;
   $("#pf-body").innerHTML = layoutHtml("perf", {
     insight: pfInsight(d),
-    today: pfToday(d.today, d.history_days),
+    today: pfToday(d.today, d.history_days, d.days),
     listing: d.listing ? pfListing(d.listing) : "",  // only with exactly one SKU filtered
     pl: `<div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1">Product line</h2>${pfColsBtn("pl")}</div><div class="tbl pf-tbl"><table data-pftot="pl" data-fz="1">
       <thead><tr>${pfTh("Product line", "pl", "pl")}${pfMetricHeads("pl", hp)}${pfCells([["action", "<th>PL action code</th>"], ["reason", "<th>Reason</th>"]], hp)}</tr></thead>
       <tbody>${pls || '<tr><td colspan="15" class="muted">Không có dữ liệu</td></tr>'}</tbody><tfoot>${pfTotRow("pl", plList)}</tfoot></table></div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">%Achieve: <span class="pf-ach ok">xanh</span> = tốt (GMV/RS ≥ ${pct(gone)} campaign gone · Ads spend ≤ campaign gone · TACOS ≤ 100%), <span class="pf-ach bad">đỏ</span> = ngược lại.<br>Các cột sau vạch kẻ là Ads pfm (Ads Spend, TACOS, ACOS, Ads NMV, Ads RS, %PPC RS/Total = Ads RS ÷ RS); phía trước là Total pfm (GMV, RS).${d.converted ? `<br>${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.` : ""}</p></div>`,
+      <p class="muted" style="font-size:12px;margin:6px 0 0">%Achieve: <span class="pf-ach ok">xanh</span> = tốt (GMV/RS ≥ ${pct(gone)} campaign gone · Ads spend ≤ campaign gone · TACOS ≤ 100%), <span class="pf-ach bad">đỏ</span> = ngược lại.<br>Các cột sau vạch kẻ là Ads pfm (Ads Spend, TACOS, ACOS, Ads NMV, Ads RS, %PPC RS/Total = Ads RS ÷ RS); phía trước là Total pfm (GMV, RS).${d.converted ? `<br>${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.` : ""}</p>
+      ${pfSrc([["Số liệu raw daily đến", (d.days || {}).raw], d.converted && ["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`,
     c1: `<div class="card"><h2>GMV target & actual · Ads NMV · %Ads RS${plNote}${skuNote}</h2><div class="chartbox"><canvas id="pf-c1" role="img" aria-label="GMV theo ngày"></canvas></div></div>`,
     c2: `<div class="card"><h2>Ads Spend target & actual · ACOS${plNote}${skuNote}</h2><div class="chartbox"><canvas id="pf-c2" role="img" aria-label="Ads spend theo ngày"></canvas></div></div>`,
     c3: `<div class="card"><h2>TACOS target & actual${plNote}${skuNote}</h2><div class="chartbox"><canvas id="pf-c3" role="img" aria-label="TACOS theo ngày"></canvas></div></div>`,
@@ -2220,7 +2230,10 @@ function renderPerf() {
       <thead><tr>${pfTh("SKU", "sku", "sku")}${pfCells([["pl", pfTh("Product line", "pl", "sku")], ["product", pfTh("Product name", "product", "sku")], ["ineligible", "<th>Ineligible status</th>"],
         ["stock", pfTh("Current stock", "stock", "sku", "n")], ["incoming", '<th class="n" title="USA Inventory Y4A-AMZ › report, cột W–AV: đợt hàng về gần nhất">Incoming</th>'], ["listing", pfTh("Listing issue", "listing_issue", "sku")]], hs)}${pfMetricHeads("sku", hs)}</tr></thead>
       <tbody>${skuRows || '<tr><td colspan="21" class="muted">Không có SKU</td></tr>'}</tbody><tfoot>${pfTotRow("sku", skuList)}</tfoot></table></div>
-      ${d.converted ? `<p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.</p>` : ""}</div>`,
+      ${d.converted ? `<p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.</p>` : ""}
+      ${pfSrc([["Số liệu raw daily đến", (d.days || {}).raw], ["Ineligible status: INELIGIBLE ASIN đến", (d.days || {}).ineligible],
+        ["Listing issue cập nhật", (d.days || {}).listing], ["Incoming: Inventory ngày", (d.days || {}).incoming],
+        d.converted && ["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`,
     push: pfPush(d.push),
     camp: `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
       <span id="pf-ads-st" class="muted" style="font-size:12px">${pfAdsHead()}</span>
