@@ -2049,6 +2049,42 @@ function drvCard(ns, d, o) {
       <tbody>${body}</tbody>${foot}</table></div>
     <p class="muted" style="font-size:12px;margin:6px 0 0">${o.help}</p></div>`;
 }
+// SKU có thể push: in stock up to the horizon even selling at target (push.py); the headroom minimum filters here.
+const PF_PUSH_MIN = [["0", "Không giới hạn"], ["0.2", "+20% tốc độ bán"], ["0.5", "+50% tốc độ bán"], ["1", "+100% tốc độ bán"]];
+function pfPush(p) {
+  if (!p) return "";
+  const min = Number(S.pfPushMin ?? store("pfPushMin") ?? 0.2);
+  const rows = (p.rows || []).filter((r) => r.headroom >= min - 1e-9 && (r.asins || [r.asin]).some(pfSkuOn));
+  const gain = rows.reduce((a, r) => a + (r.gmv_gain || 0), 0);
+  const h = `<span class="num" data-no-i18n>${ddmm(p.horizon)}</span>`;
+  const r1 = (v) => (num(v) ? (Math.round(v * 10) / 10).toLocaleString("en-US") : "—");
+  const n0 = (v) => (num(v) ? Math.round(v).toLocaleString("en-US") : "—");
+  const body = rows.map((r) => `<tr>
+      <td data-no-i18n><b>${esc(r.sku)}</b></td><td data-no-i18n style="max-width:260px">${esc(r.product)}</td><td data-no-i18n>${esc(r.pic)}</td>
+      <td>${num(r.gmv_pct) ? `<span class="pf-ach ${r.behind ? "bad" : "ok"}">${pct(r.gmv_pct, 1)}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="n">${r1(r.cur)}</td><td class="n">${r1(r.need)}</td>
+      <td><span class="pf-ach ok">Không (đến ${h})</span></td>
+      <td class="n">${r1(r.max)}</td><td><span class="pf-ach ok">+${Math.round(r.headroom * 100)}%</span></td>
+      <td class="n">${n0(r.stock)}</td><td class="n">${n0(r.end_stock)}</td><td class="n"><b>${money(r.gmv_gain)}</b></td></tr>`).join("");
+  const sel = `<select id="pf-push-min" aria-label="Dư địa tối thiểu" style="width:auto">${PF_PUSH_MIN.map(([v, l]) => `<option value="${v}" ${Number(v) === min ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const open = store("pfPushOpen") !== "0";
+  return `<div class="card"><details id="pf-push" class="pf-push" ${open ? "open" : ""}><summary>
+      <h2 style="margin:0">SKU có thể push – không hết hàng tới ${h}</h2>
+      <span class="pf-ach ok" style="width:auto"><span class="num" data-no-i18n>${rows.length}</span> SKU · <span class="num" data-no-i18n>+${money(gain)}</span> GMV T<span data-no-i18n>${p.month}</span> tiềm năng</span></summary>
+    <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><span class="muted" style="font-size:13px;white-space:nowrap">Dư địa tối thiểu</span>${sel}</div>
+    <p class="muted" style="font-size:12px;margin:0 0 8px">Tốc độ tối đa = mức bán/ngày cao nhất từ nay tới cuối tháng mà tồn + hàng về vẫn đủ đến ${h}. “Nếu bán đủ target” = bán mức cần/ngày tới cuối tháng, từ tháng sau quay về tốc độ hiện tại. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (file Inventory, cột W–AV). SKU đang chậm tiến độ xếp lên đầu.</p>
+    ${p.note || !rows.length ? `<p class="muted">${esc(p.note || "Không có SKU nào đủ dư địa")}</p>` : `<div class="tbl" style="max-height:420px"><table>
+      <thead><tr><th>SKU</th><th>Sản phẩm</th><th>PIC</th><th title="GMV tháng ÷ target GMV tháng; đỏ = thấp hơn thời gian đã qua">% GMV</th><th class="n">Bán/ngày hiện tại</th>
+        <th class="n">Cần/ngày để đạt target</th><th>Nếu bán đủ target thì hết hàng</th><th class="n">Tối đa/ngày</th><th>Dư địa</th>
+        <th class="n">Total on hand</th><th class="n">Tồn dự kiến ${h}</th><th class="n">+GMV T<span data-no-i18n>${p.month}</span> tiềm năng</th></tr></thead>
+      <tbody>${body}</tbody></table></div>`}</details></div>`;
+}
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "pf-push-min") return;
+  S.pfPushMin = Number(e.target.value); store("pfPushMin", e.target.value);
+  drvRedraw($('#pf-body [data-w="push"]'), () => pfPush(S.pf.push));
+});
+document.addEventListener("toggle", (e) => { if (e.target.id === "pf-push") store("pfPushOpen", e.target.open ? "1" : "0"); }, true);
 function pfDrvRedraw() { drvRedraw($('#pf-body [data-w="drivers"]'), () => pfDrivers(S.pfDrvNote)); }
 function drvRedraw(w, html) {  // keeps the table's scroll position (expand / collapse, sort tab, loaded)
   if (!w) return;
@@ -2185,6 +2221,7 @@ function renderPerf() {
         ["stock", pfTh("Current stock", "stock", "sku", "n")], ["incoming", '<th class="n" title="USA Inventory Y4A-AMZ › report, cột W–AV: đợt hàng về gần nhất">Incoming</th>'], ["listing", pfTh("Listing issue", "listing_issue", "sku")]], hs)}${pfMetricHeads("sku", hs)}</tr></thead>
       <tbody>${skuRows || '<tr><td colspan="21" class="muted">Không có SKU</td></tr>'}</tbody><tfoot>${pfTotRow("sku", skuList)}</tfoot></table></div>
       ${d.converted ? `<p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.</p>` : ""}</div>`,
+    push: pfPush(d.push),
     camp: `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
       <span id="pf-ads-st" class="muted" style="font-size:12px">${pfAdsHead()}</span>
       <input type="search" id="pf-camp-q" placeholder="Tìm campaign / SKU / ASIN…" aria-label="Tìm" value="${esc(S.pfCampQ)}" style="max-width:260px"></div><div class="tbl" style="max-height:520px"><table>
@@ -3153,7 +3190,7 @@ const WIDGETS = {
   perf: [["insight", "Insight tổng quan", 30, true], ["today", "Tóm tắt hôm nay", 30, true], ["listing", "Listing (Keepa) – khi lọc đúng 1 SKU", 30, true], ["pl", "Bảng Product line", 30, true],
     ["c1", "Biểu đồ GMV · Ads NMV · %Ads RS", 15, true], ["c2", "Biểu đồ Ads Spend · ACOS", 15, true], ["c3", "Biểu đồ TACOS", 30, true],
     ["drivers", "PL / SKU làm GMV · Spend · TACOS thay đổi", 30, true],
-    ["sku", "Bảng SKU", 30, true], ["camp", "Bảng Campaign", 30, true], ["issues", "Listing issue theo ngày", 30, true]],
+    ["sku", "Bảng SKU", 30, true], ["push", "SKU có thể push", 30, true], ["camp", "Bảng Campaign", 30, true], ["issues", "Listing issue theo ngày", 30, true]],
   dashboard: [["rank", "Xếp hạng tổng", 18, true], ["review", "Nhận xét của Claude", 12, true], ["scorecard", "Scorecard", 30, true],
     ["pace", "Tiến độ GMV & spend", 15, true], ["sev", "Mức cảnh báo theo PIC", 15, true],
     ["plmap", "Bản đồ PL", 15, true], ["excess", "Top 10 PL theo excess spend", 15, true],
@@ -3173,7 +3210,7 @@ const SPANS = [[10, "⅓"], [12, "⅖"], [15, "½"], [18, "⅗"], [20, "⅔"], [
 function defaultLayout(page) { return WIDGETS[page].filter((w) => w[3]).map(([key, , span]) => ({ key, span })); }
 // Default widgets added in an update ([page, key, the widget it follows]): a layout saved before gets them too, until
 // the user saves a layout again (the save records them in layouts.seen, so removing one sticks).
-const NEW_WIDGETS = [["perf", "listing", "today"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"]];
+const NEW_WIDGETS = [["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"]];
 function layoutOf(page) {
   const known = new Set(WIDGETS[page].map((w) => w[0])), saved = (S.layouts || {})[page];
   const ok = Array.isArray(saved) && saved.filter((w) => w && known.has(w.key) && SPANS.some(([n]) => n === w.span));

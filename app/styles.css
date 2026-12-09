@@ -668,3 +668,8 @@ th.ads-bud-col,td.ads-bud-col{white-space:nowrap}
 .ads-bud-edit{display:inline-flex;align-items:center;gap:4px}
 .ads-bud-in{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--primary);border-radius:var(--radius);padding:0 6px;background:var(--card)}
 .ads-bud-in input{width:72px;border:0;background:transparent;font:inherit;text-align:right;padding:3px 0;outline:none;color:var(--fg)}
+/* SKU có thể push (Performance Review): a foldable card, caret before the title */
+.pf-push>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pf-push>summary::-webkit-details-marker{display:none}
+.pf-push>summary::before{content:"▸";color:var(--muted);width:12px}
+.pf-push[open]>summary::before{content:"▾"}
