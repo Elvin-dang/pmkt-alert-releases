@@ -1347,7 +1347,6 @@ window.I18N_EN = {
 "+50% tốc độ bán": "+50% sales pace",
 "+100% tốc độ bán": "+100% sales pace",
 "Tốc độ tối đa = mức bán/ngày cao nhất từ nay tới cuối tháng mà tồn + hàng về vẫn đủ đến": "Max pace = the highest daily sales from now to month end that stock + arrivals still cover through",
-". “Nếu bán đủ target” = bán mức cần/ngày tới cuối tháng, từ tháng sau quay về tốc độ hiện tại. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (file Inventory, cột W–AV). SKU đang chậm tiến độ xếp lên đầu.": ". “If selling at target” = the needed daily sales to month end, then back to today's pace from next month. Potential GMV = (max − current) × days left in the month × ASP: a ceiling set by stock, not a demand forecast. Arrivals count on the last day of their week (Inventory file, columns W–AV). SKUs behind pace come first.",
 "Không có SKU nào đủ dư địa": "No SKU has enough headroom",
 "Hết tháng – không còn ngày để đẩy thêm": "Month end – no days left to push",
 "Sản phẩm": "Product",
@@ -1358,5 +1357,17 @@ window.I18N_EN = {
 "Không (đến": "No (through",
 "Tối đa/ngày": "Max/day",
 "Dư địa": "Headroom",
-"Tồn dự kiến": "Projected stock"
+"Tồn dự kiến": "Projected stock",
+"Tồn kho & dư địa push – tới": "Stock & push headroom – through",
+"Tất cả SKU": "All SKUs",
+"Đủ hàng – mọi dư địa": "In stock – any headroom",
+"Đủ bán đến ~": "Lasts until ~",
+"Bán đủ target sẽ hết hàng ngày": "Selling at target runs out on",
+"Không bán 7 ngày": "No sales in 7 days",
+"Không có số tồn kho": "No stock figure",
+"Incoming gần nhất": "Nearest incoming",
+"Delay incoming": "Incoming delayed",
+"sắp hết hàng": "running out",
+". “Nếu bán đủ target” = bán mức cần/ngày (không thấp hơn tốc độ hiện tại) tới cuối tháng, từ tháng sau quay về tốc độ hiện tại; SKU sẽ hết hàng hiện màu đỏ với ngày còn đủ bán. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (file Inventory, cột W–AV); “Delay incoming” = tuần về gần nhất bị lùi so với lần dữ liệu trước. SKU sắp hết hàng xếp lên đầu (hết sớm nhất trước), sau đó SKU chậm tiến độ.": ". “If selling at target” = the needed daily sales (never below today's pace) to month end, then back to today's pace from next month; SKUs that would run out show in red with the day the stock lasts until. Potential GMV = (max − current) × days left in the month × ASP: a ceiling set by stock, not a demand forecast. Arrivals count on the last day of their week (Inventory file, columns W–AV); “Incoming delayed” = the nearest arrival week moved later since the previous data. SKUs running out come first (earliest first), then SKUs behind pace.",
+"Đã hết hàng": "Out of stock"
 };

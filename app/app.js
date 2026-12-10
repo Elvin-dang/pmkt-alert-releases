@@ -2059,12 +2059,29 @@ function drvCard(ns, d, o) {
     <p class="muted" style="font-size:12px;margin:6px 0 0">${o.help}</p></div>`;
 }
 // SKU có thể push: in stock up to the horizon even selling at target (push.py); the headroom minimum filters here.
-const PF_PUSH_MIN = [["0", "Không giới hạn"], ["0.2", "+20% tốc độ bán"], ["0.5", "+50% tốc độ bán"], ["1", "+100% tốc độ bán"]];
+const PF_PUSH_MIN = [["all", "Tất cả SKU"], ["0", "Đủ hàng – mọi dư địa"], ["0.2", "+20% tốc độ bán"], ["0.5", "+50% tốc độ bán"], ["1", "+100% tốc độ bán"]];
+const pfDayBefore = (iso) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+function pfPushStatus(r, h) {
+  if (r.status === "ok") return `<span class="pf-ach ok">Không (đến ${h})</span>`;
+  if (r.status === "out" && r.stock <= 0) return '<span class="pf-ach bad">Đã hết hàng</span>';
+  if (r.status === "out") return `<span class="pf-ach bad" title="Bán đủ target sẽ hết hàng ngày ${ddmm(r.out_day)}">Đủ bán đến ~<span class="num" data-no-i18n>${ddmm(pfDayBefore(r.out_day))}</span></span>`;
+  if (r.status === "no_sales") return '<span class="sev pf-neutral">Không bán 7 ngày</span>';
+  return '<span class="muted" title="Không có số tồn kho">—</span>';
+}
+function pfPushIncoming(x) {  // nearest arrival: qty, its week (~ its last day), "Delay incoming" when it moved later
+  if (!x) return '<span class="muted">—</span>';
+  const wk = String(x.window || "").match(/(?:^|[_\sW])(\d{1,2})$/);
+  const when = `${wk ? `W${Number(wk[1])}` : esc(x.window)}${x.arrival ? ` (~${ddmm(x.arrival)})` : ""}`;
+  const note = x.change === "delay" ? `<div style="font-size:11px;color:var(--high);font-weight:600" title="Lần trước: ${esc(x.prev || "")}">Delay incoming</div>`
+    : x.change ? `<div class="muted" style="font-size:11px" title="Lần trước: ${esc(x.prev || "")}">${(INC_CHANGE[x.change] || [""])[0]}</div>` : "";
+  return `<b class="num">${Math.round(x.qty).toLocaleString("en-US")}</b><div class="muted" style="font-size:11px" data-no-i18n>${when}</div>${note}`;
+}
 function pfPush(p) {
   if (!p) return "";
-  const min = Number(S.pfPushMin ?? store("pfPushMin") ?? 0.2);
-  const rows = (p.rows || []).filter((r) => r.headroom >= min - 1e-9 && (r.asins || [r.asin]).some(pfSkuOn));
-  const gain = rows.reduce((a, r) => a + (r.gmv_gain || 0), 0);
+  const pick = String(S.pfPushMin ?? store("pfPushMin") ?? "all");
+  const min = pick === "all" ? null : Number(pick);
+  const rows = (p.rows || []).filter((r) => (min === null || (r.status === "ok" && r.headroom >= min - 1e-9)) && (r.asins || [r.asin]).some(pfSkuOn));
+  const gain = rows.reduce((a, r) => a + (r.gmv_gain || 0), 0), outs = rows.filter((r) => r.status === "out").length;
   const h = `<span class="num" data-no-i18n>${ddmm(p.horizon)}</span>`;
   const r1 = (v) => (num(v) ? (Math.round(v * 10) / 10).toLocaleString("en-US") : "—");
   const n0 = (v) => (num(v) ? Math.round(v).toLocaleString("en-US") : "—");
@@ -2072,25 +2089,26 @@ function pfPush(p) {
       <td data-no-i18n><b>${esc(r.sku)}</b></td><td data-no-i18n style="max-width:260px">${esc(r.product)}</td><td data-no-i18n>${esc(r.pic)}</td>
       <td>${num(r.gmv_pct) ? `<span class="pf-ach ${r.behind ? "bad" : "ok"}">${pct(r.gmv_pct, 1)}</span>` : '<span class="muted">—</span>'}</td>
       <td class="n">${r1(r.cur)}</td><td class="n">${r1(r.need)}</td>
-      <td><span class="pf-ach ok">Không (đến ${h})</span></td>
-      <td class="n">${r1(r.max)}</td><td><span class="pf-ach ok">+${Math.round(r.headroom * 100)}%</span></td>
-      <td class="n">${n0(r.stock)}</td><td class="n">${n0(r.end_stock)}</td><td class="n"><b>${money(r.gmv_gain)}</b></td></tr>`).join("");
-  const sel = `<select id="pf-push-min" aria-label="Dư địa tối thiểu" style="width:auto">${PF_PUSH_MIN.map(([v, l]) => `<option value="${v}" ${Number(v) === min ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+      <td>${pfPushStatus(r, h)}</td><td class="n">${pfPushIncoming(r.incoming)}</td>
+      <td class="n">${r1(r.max)}</td><td>${num(r.headroom) ? `<span class="pf-ach ok">+${Math.round(r.headroom * 100)}%</span>` : '<span class="muted">—</span>'}</td>
+      <td class="n">${n0(r.stock)}</td><td class="n"${num(r.end_stock) && r.end_stock < 0 ? ' style="color:var(--high)"' : ""}>${n0(r.end_stock)}</td>
+      <td class="n"><b>${num(r.gmv_gain) ? money(r.gmv_gain) : "—"}</b></td></tr>`).join("");
+  const sel = `<select id="pf-push-min" aria-label="Dư địa tối thiểu" style="width:auto">${PF_PUSH_MIN.map(([v, l]) => `<option value="${v}" ${v === pick || (min !== null && v !== "all" && Number(v) === min) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const open = store("pfPushOpen") !== "0";
   return `<div class="card"><details id="pf-push" class="pf-push" ${open ? "open" : ""}><summary>
-      <h2 style="margin:0">SKU có thể push – không hết hàng tới ${h}</h2>
-      <span class="pf-ach ok" style="width:auto"><span class="num" data-no-i18n>${rows.length}</span> SKU · <span class="num" data-no-i18n>+${money(gain)}</span> GMV T<span data-no-i18n>${p.month}</span> tiềm năng</span></summary>
+      <h2 style="margin:0">Tồn kho & dư địa push – tới ${h}</h2>
+      <span class="pf-ach ok" style="width:auto"><span class="num" data-no-i18n>${rows.length}</span> SKU${outs ? ` · <span class="num" data-no-i18n>${outs}</span> sắp hết hàng` : ""} · <span class="num" data-no-i18n>+${money(gain)}</span> GMV T<span data-no-i18n>${p.month}</span> tiềm năng</span></summary>
     <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><span class="muted" style="font-size:13px;white-space:nowrap">Dư địa tối thiểu</span>${sel}</div>
-    <p class="muted" style="font-size:12px;margin:0 0 8px">Tốc độ tối đa = mức bán/ngày cao nhất từ nay tới cuối tháng mà tồn + hàng về vẫn đủ đến ${h}. “Nếu bán đủ target” = bán mức cần/ngày tới cuối tháng, từ tháng sau quay về tốc độ hiện tại. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (file Inventory, cột W–AV). SKU đang chậm tiến độ xếp lên đầu.</p>
-    ${p.note || !rows.length ? `<p class="muted">${esc(p.note || "Không có SKU nào đủ dư địa")}</p>` : `<div class="tbl" style="max-height:420px"><table>
+    <p class="muted" style="font-size:12px;margin:0 0 8px">Tốc độ tối đa = mức bán/ngày cao nhất từ nay tới cuối tháng mà tồn + hàng về vẫn đủ đến ${h}. “Nếu bán đủ target” = bán mức cần/ngày (không thấp hơn tốc độ hiện tại) tới cuối tháng, từ tháng sau quay về tốc độ hiện tại; SKU sẽ hết hàng hiện màu đỏ với ngày còn đủ bán. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (file Inventory, cột W–AV); “Delay incoming” = tuần về gần nhất bị lùi so với lần dữ liệu trước. SKU sắp hết hàng xếp lên đầu (hết sớm nhất trước), sau đó SKU chậm tiến độ.</p>
+    ${p.note || !rows.length ? `<p class="muted">${esc(p.note || "Không có SKU")}</p>` : `<div class="tbl" style="max-height:420px"><table>
       <thead><tr><th>SKU</th><th>Sản phẩm</th><th>PIC</th><th title="GMV tháng ÷ target GMV tháng; đỏ = thấp hơn thời gian đã qua">% GMV</th><th class="n">Bán/ngày hiện tại</th>
-        <th class="n">Cần/ngày để đạt target</th><th>Nếu bán đủ target thì hết hàng</th><th class="n">Tối đa/ngày</th><th>Dư địa</th>
+        <th class="n">Cần/ngày để đạt target</th><th>Nếu bán đủ target thì hết hàng</th><th class="n">Incoming gần nhất</th><th class="n">Tối đa/ngày</th><th>Dư địa</th>
         <th class="n">Total on hand</th><th class="n">Tồn dự kiến ${h}</th><th class="n">+GMV T<span data-no-i18n>${p.month}</span> tiềm năng</th></tr></thead>
       <tbody>${body}</tbody></table></div>`}</details></div>`;
 }
 document.addEventListener("change", (e) => {
   if (e.target.id !== "pf-push-min") return;
-  S.pfPushMin = Number(e.target.value); store("pfPushMin", e.target.value);
+  S.pfPushMin = e.target.value; store("pfPushMin", e.target.value);
   drvRedraw($('#pf-body [data-w="push"]'), () => pfPush(S.pf.push));
 });
 document.addEventListener("toggle", (e) => { if (e.target.id === "pf-push") store("pfPushOpen", e.target.open ? "1" : "0"); }, true);
