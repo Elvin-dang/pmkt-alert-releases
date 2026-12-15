@@ -2021,7 +2021,8 @@ function pfDrivers(note) {
 // The change-driver card, shared by Performance Review and Hourly (feedback #84). ns ("pf" / "hr") names its controls
 // (#ns-drv-day, #ns-drv-p) and its state (S[ns + "DrvM"] sort tab, S[ns + "DrvOpen"] expanded PLs); d = the loaded
 // drivers (null = loading). o: days, day, p / was / periods (no periods = no compare select), note, cut (extra summary
-// text), help (footnote).
+// text), help (footnote), title / lead (card title / first column, default PL / SKU), extra (controls before the day select).
+// Sub-rows without an ASIN are labelled by their PL (Hourly: PIC / Sales Leader → PL).
 function drvCard(ns, d, o) {
   const { days, day, p, was, note } = o, sm = S[`${ns}DrvM`], opened = S[`${ns}DrvOpen`];
   const m = PF_DRV.some(([k]) => k === sm) ? sm : "spend", key = `d_${m}`;
@@ -2038,21 +2039,21 @@ function drvCard(ns, d, o) {
     : by(d.pls).map((r) => {
       const open = opened.has(r.pl);
       return `<tr class="expandable" data-drvpl="${esc(r.pl)}" aria-expanded="${open}"><td>${chev(open)} <b>${esc(r.pl)}</b> <span class="muted num">(${r.skus.length})</span></td>${cells(r)}</tr>`
-        + (open ? by(r.skus).map((x) => `<tr class="child"><td data-no-i18n>↳ <b>${esc(x.sku)}</b> <span class="muted">${esc(x.asin)}</span>${x.product
-          ? `<div class="drv-pn muted" title="${esc(x.product)}">${esc(x.product)}</div>` : ""}</td>${cells(x)}</tr>`).join("") : "");
+        + (open ? by(r.skus).map((x) => `<tr class="child"><td data-no-i18n>↳ ${x.asin == null ? `<b>${esc(x.pl)}</b>` : `<b>${esc(x.sku)}</b> <span class="muted">${esc(x.asin)}</span>${x.product
+          ? `<div class="drv-pn muted" title="${esc(x.product)}">${esc(x.product)}</div>` : ""}`}</td>${cells(x)}</tr>`).join("") : "");
     }).join("");
   const t = d && d.total;
   // feedback #69: the Tổng row sits at the bottom, frozen (tfoot) while the rows scroll, out of the column sort / filter
   const foot = t && !d.error ? `<tfoot><tr style="font-weight:700"><td>Tổng</td>${cells(t)}</tr></tfoot>` : "";
   const head = !t ? "" : `<b class="num">${pfSpan(d.cur)}</b> so với <b class="num">${pfSpan(d.prev)}</b>${o.cut || ""} · cả phạm vi: Δ GMV <b class="num">${moneyDelta(t.d_gmv) || "—"}</b> · Δ Ads Spend <b class="num">${moneyDelta(t.d_spend) || "—"}</b> · TACOS <b class="num">${pct(t.tacos_prev, 1)} → ${pct(t.tacos, 1)}</b>${d.partial ? " · kỳ trước có ngày trước dữ liệu đã tải" : ""}`;
   const th = (lbl, n) => `<th class="n">${lbl} ${n}</th>`;
-  return `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">PL / SKU nào làm GMV · Ads Spend · TACOS thay đổi${note}</h2>
-    ${o.periods ? `<select id="${ns}-drv-p" aria-label="So sánh">${o.periods.map(([k, label]) => `<option value="${k}" ${k === p ? "selected" : ""}>${label}</option>`).join("")}</select>` : ""}
+  return `<div class="card" data-drvns="${ns}"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">${o.title || "PL / SKU nào làm GMV · Ads Spend · TACOS thay đổi"}${note}</h2>
+    ${o.extra || ""}${o.periods ? `<select id="${ns}-drv-p" aria-label="So sánh">${o.periods.map(([k, label]) => `<option value="${k}" ${k === p ? "selected" : ""}>${label}</option>`).join("")}</select>` : ""}
     <select id="${ns}-drv-day" aria-label="Ngày" data-no-i18n>${days.map((x) => `<option value="${x}" ${x === day ? "selected" : ""}>${ddmm(x)}/${x.slice(0, 4)}</option>`).join("")}</select></div>
     <div class="tabs" role="tablist" style="margin:6px 0">${PF_DRV.map(([k, label]) => `<button type="button" role="tab" data-drvm="${k}" aria-selected="${k === m}">Xếp theo Δ ${label}</button>`).join("")}</div>
     <p class="muted" style="font-size:12px;margin:0 0 6px">${head}</p>
     <div class="tbl" style="max-height:520px"><table>
-      <thead><tr><th>Product line / SKU</th>${th("GMV", was)}<th class="n">GMV</th><th class="n">Δ GMV</th>${th("Ads Spend", was)}<th class="n">Ads Spend</th><th class="n">Δ Ads Spend</th>
+      <thead><tr><th>${o.lead || "Product line / SKU"}</th>${th("GMV", was)}<th class="n">GMV</th><th class="n">Δ GMV</th>${th("Ads Spend", was)}<th class="n">Ads Spend</th><th class="n">Δ Ads Spend</th>
         ${th("RS", was)}<th class="n">RS</th><th class="n">Δ RS</th>
         ${th("TACOS", was)}<th class="n">TACOS</th><th class="n" title="(Δ Ads Spend − TACOS cả phạm vi kỳ trước × Δ GMV) / GMV cả phạm vi kỳ này">Đóng góp Δ TACOS</th></tr></thead>
       <tbody>${body}</tbody>${foot}</table></div>
@@ -3232,6 +3233,7 @@ const WIDGETS = {
   hourly: [["h-c1", "Biểu đồ GMV · Ads Spend · TACOS theo giờ", 15, true], ["h-c2", "Biểu đồ lũy kế so với target", 15, true],
     ["h-c3", "Biểu đồ so với kỳ trước theo giờ", 30, true], ["h-cpc", "Biểu đồ CPC theo giờ so với kỳ trước", 30, true], ["h-c4", "Biểu đồ Impression · Glance view · Click theo giờ", 30, true], ["h-sku", "Performance theo giờ · SKU", 30, true], ["h-pl", "Performance theo giờ · Product line", 30, true],
     ["h-drv", "PL / SKU làm GMV · Spend · TACOS thay đổi", 30, true],  // feedback #84
+    ["h-drvp", "PIC / Sales leader làm GMV · Spend · TACOS thay đổi", 30, true],
     ["h-pic", "Tóm tắt từng PIC theo giờ", 30, true], ["h-rpl", "Target & actual theo khung ngày · Product line", 30, true],
     ["h-rsku", "Target & actual theo khung ngày · SKU", 30, true], ["h-mpl", "Target & actual cả tháng · Product line", 30, true],
     ["h-msku", "Target & actual cả tháng · SKU", 30, true]],
@@ -3241,7 +3243,7 @@ const SPANS = [[10, "⅓"], [12, "⅖"], [15, "½"], [18, "⅗"], [20, "⅔"], [
 function defaultLayout(page) { return WIDGETS[page].filter((w) => w[3]).map(([key, , span]) => ({ key, span })); }
 // Default widgets added in an update ([page, key, the widget it follows]): a layout saved before gets them too, until
 // the user saves a layout again (the save records them in layouts.seen, so removing one sticks).
-const NEW_WIDGETS = [["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"]];
+const NEW_WIDGETS = [["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"], ["hourly", "h-drvp", "h-drv"]];
 function layoutOf(page) {
   const known = new Set(WIDGETS[page].map((w) => w[0])), saved = (S.layouts || {})[page];
   const ok = Array.isArray(saved) && saved.filter((w) => w && known.has(w.key) && SPANS.some(([n]) => n === w.span));
@@ -3448,6 +3450,7 @@ function renderHourly() {
     "h-sku": card(`Performance theo giờ · SKU${note} <span class="muted" style="font-weight:400;font-size:13px">${range}</span>`, mSku.tabs + mSku.html, search("sku")),
     "h-pl": card(`Performance theo giờ · Product line${note} <span class="muted" style="font-weight:400;font-size:13px">${range}</span>`, mPl.tabs + mPl.html, search("pl")),
     "h-drv": hrDrivers(note),
+    "h-drvp": hpDrivers(note),
     "h-pic": card(`Tóm tắt từng PIC theo giờ${note} <span class="muted" style="font-weight:400;font-size:13px">${range}</span>`, mPic.tabs + mPic.html),
     "h-rpl": card(`Target & actual theo khung ngày · Product line${note} <span class="muted" style="font-weight:400;font-size:13px">${range} · time gone ${pct(d.gone_range, 1)}</span>`,
       hrTav("rpl", d.range.pls, plTav, d.gone_range, "Không có dữ liệu") + legend(d.gone_range)),
@@ -3464,37 +3467,58 @@ function renderHourly() {
 // feedback #84: Performance Review's change-driver card (drvCard) on the hourly file – a day vs the day before, with the
 // tab's PIC / Sales Leader / PL / SKU filters; default the latest day (followed when a new day arrives). The latest day is
 // partial, so it is compared hour-to-date: both days cut at its last data hour (hourly.hourly_drivers).
+// A second card (ns "hp") shows the same change by PIC or Sales Leader (S.hpBy), each expanding into its PLs.
 S.hrDrvOpen = S.hrDrvOpen || new Set();
-async function hrDrvLoad(day) {
-  const req = { day, hr: S.hr };
-  if (S.hrDrvReq && S.hrDrvReq.day === day && S.hrDrvReq.hr === req.hr) return;  // already in flight
-  S.hrDrvReq = req;
+S.hpDrvOpen = S.hpDrvOpen || new Set();
+async function hrDrvLoad(ns, day, by) {
+  const req = { day, by, hr: S.hr }, cur = S[`${ns}DrvReq`];
+  if (cur && cur.day === day && cur.by === by && cur.hr === req.hr) return;  // already in flight
+  S[`${ns}DrvReq`] = req;
   const f = S.hr.filters;
-  const r = await api.hourly_drivers({ pic: f.pic, leader: f.leader, pl: f.pl, sku: f.sku }, day, S.hrRunId);
-  if (S.hrDrvReq !== req) return;  // superseded by another day / a reload
-  S.hrDrvReq = null;
-  S.hrDrv = { ...r, day, hr: req.hr };
-  hrDrvRedraw();
+  const r = await api.hourly_drivers({ pic: f.pic, leader: f.leader, pl: f.pl, sku: f.sku }, day, S.hrRunId, by);
+  if (S[`${ns}DrvReq`] !== req) return;  // superseded by another day / grouping / a reload
+  S[`${ns}DrvReq`] = null;
+  S[`${ns}Drv`] = { ...r, day, by, hr: req.hr };
+  HR_DRV_REDRAW[ns]();
 }
-function hrDrivers(note) {
+function hrDrvDays(ns) {  // (days of the hourly file, the picked day – default the latest, followed when a new day arrives)
   const ff = S.hr.filters, days = [];
   for (let t = Date.parse(`${ff.min}T00:00:00Z`); t <= Date.parse(`${ff.max}T00:00:00Z`); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
-  const day = days.includes(S.hrDrvDay) ? S.hrDrvDay : ff.max;  // null = the latest day
-  const d = S.hrDrv && S.hrDrv.day === day && S.hrDrv.hr === S.hr ? S.hrDrv : null;
-  if (!d) hrDrvLoad(day);
-  const cut = d && d.hour != null ? ` · hour-to-date, cả 2 ngày đến hết khung <b class="num">${hh(d.hour)}</b>` : "";
+  return [days, days.includes(S[`${ns}DrvDay`]) ? S[`${ns}DrvDay`] : ff.max];  // null = the latest day
+}
+function hrDrvData(ns, day, by) {
+  const x = S[`${ns}Drv`], d = x && x.day === day && x.by === by && x.hr === S.hr ? x : null;
+  if (!d) hrDrvLoad(ns, day, by);
+  return [d, d && d.hour != null ? ` · hour-to-date, cả 2 ngày đến hết khung <b class="num">${hh(d.hour)}</b>` : ""];
+}
+function hrDrivers(note) {
+  const [days, day] = hrDrvDays("hr"), [d, cut] = hrDrvData("hr", day, "pl");
   return drvCard("hr", d, { days, day, p: "day", was: "hôm trước", note, cut, help: "Ngày chọn so với ngày liền trước, từ file hourly. Ngày mới nhất chưa đủ 24h nên so hour-to-date: cả 2 ngày cùng tính đến hết khung giờ cuối có data; các ngày trước so cả ngày. Mọi PL (bấm ▸ để xem các SKU), xếp theo độ lớn của Δ đang chọn · RS = Real Sale (units). Đóng góp Δ TACOS = (Δ Ads Spend − TACOS cả phạm vi hôm trước × Δ GMV) / GMV cả phạm vi ngày chọn; cộng các dòng PL = thay đổi TACOS của cả phạm vi (dương = kéo TACOS lên)." });
 }
+const HR_DRV_BY = [["pic", "PIC"], ["leader", "Sales leader"]];
+function hpDrivers(note) {
+  const by = HR_DRV_BY.some(([k]) => k === S.hpBy) ? S.hpBy : "pic", lbl = HR_DRV_BY.find(([k]) => k === by)[1];
+  const [days, day] = hrDrvDays("hp"), [d, cut] = hrDrvData("hp", day, by);
+  const extra = `<select id="hp-drv-by" aria-label="Xem theo">${HR_DRV_BY.map(([k, l]) => `<option value="${k}" ${k === by ? "selected" : ""}>Theo ${l}</option>`).join("")}</select>`;
+  return drvCard("hp", d, { days, day, p: "day", was: "hôm trước", note, cut, extra, lead: `${lbl} / Product line`,
+    title: "PIC / Sales leader nào làm GMV · Ads Spend · TACOS thay đổi",
+    help: `Ngày chọn so với ngày liền trước, từ file hourly; ngày mới nhất so hour-to-date như bảng PL / SKU. Mọi ${lbl} (bấm ▸ để xem các Product line), xếp theo độ lớn của Δ đang chọn · RS = Real Sale (units). Đóng góp Δ TACOS = (Δ Ads Spend − TACOS cả phạm vi hôm trước × Δ GMV) / GMV cả phạm vi ngày chọn; cộng các dòng = thay đổi TACOS của cả phạm vi (dương = kéo TACOS lên).` });
+}
 function hrDrvRedraw() { drvRedraw($('#hr-body [data-w="h-drv"]'), () => hrDrivers(S.hrDrvNote)); }
+function hpDrvRedraw() { drvRedraw($('#hr-body [data-w="h-drvp"]'), () => hpDrivers(S.hrDrvNote)); }
+const HR_DRV_REDRAW = { hr: hrDrvRedraw, hp: hpDrvRedraw };
 document.addEventListener("change", (e) => {
-  if (e.target.id === "hr-drv-day") { S.hrDrvDay = e.target.value === S.hr.filters.max ? null : e.target.value; hrDrvRedraw(); }
+  const m = e.target.id && e.target.id.match(/^(hr|hp)-drv-day$/);
+  if (m) { S[`${m[1]}DrvDay`] = e.target.value === S.hr.filters.max ? null : e.target.value; HR_DRV_REDRAW[m[1]](); }
+  if (e.target.id === "hp-drv-by") { S.hpBy = e.target.value; S.hpDrvOpen.clear(); hpDrvRedraw(); }
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest("#hr-body")) return;
+  const card = e.target.closest("#hr-body [data-drvns]"), ns = card && card.dataset.drvns;
+  if (!HR_DRV_REDRAW[ns]) return;
   const drv = e.target.closest("[data-drvm]");
-  if (drv) { S.hrDrvM = drv.dataset.drvm; hrDrvRedraw(); return; }
-  const dpl = e.target.closest("tr[data-drvpl]");
-  if (dpl) { const k = dpl.dataset.drvpl; S.hrDrvOpen.has(k) ? S.hrDrvOpen.delete(k) : S.hrDrvOpen.add(k); hrDrvRedraw(); }
+  if (drv) { S[`${ns}DrvM`] = drv.dataset.drvm; HR_DRV_REDRAW[ns](); return; }
+  const dpl = e.target.closest("tr[data-drvpl]"), open = S[`${ns}DrvOpen`];
+  if (dpl) { const k = dpl.dataset.drvpl; open.has(k) ? open.delete(k) : open.add(k); HR_DRV_REDRAW[ns](); }
 });
 // feedback #43: hour-by-hour comparison charts over the filtered scope and date range
 function drawHourCharts(d) {
