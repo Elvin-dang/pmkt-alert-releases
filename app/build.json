@@ -1,7 +1,7 @@
 {
- "version": "1.14.0",
+ "version": "1.14.1",
  "pyodide": "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/",
- "app": "bundle/app-c92090774280.zip",
+ "app": "bundle/app-35e4d90cc08b.zip",
  "wheels": [
   "wheels/et_xmlfile-2.0.0-py3-none-any.whl",
   "wheels/openpyxl-3.1.5-py2.py3-none-any.whl"
