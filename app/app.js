@@ -505,8 +505,7 @@ function logicBanner() {
   const errs = (S.run.logic_issues || []).filter((i) => i.hint === "error");
   if (!errs.length) return "";
   const crit = ((S.ai || {}).logic_eval?.items || []).filter((x) => x.verdict === "critical").length;
-  return `<div class="warnbar"><svg class="i" aria-hidden="true"><use href="#alert"/></svg><b>FILE LOGIC</b> – ${esc(S.run.logic_file || "")}: ${errs.length} lỗi, đang dùng giá trị dự phòng${crit ? ` · <b>${crit} nghiêm trọng</b>` : ""}.
-    <span style="flex:1"></span><button class="btn sm" data-goto="review">Xem hướng dẫn sửa</button></div>`;
+  return `<div class="warnbar"><svg class="i" aria-hidden="true"><use href="#alert"/></svg><b>FILE LOGIC</b> – ${esc(S.run.logic_file || "")}: ${errs.length} lỗi, đang dùng giá trị dự phòng${crit ? ` · <b>${crit} nghiêm trọng</b>` : ""}.</div>`;
 }
 function claudeMissing(mine) {
   const err = !S.ai ? "Lần chạy này không dùng Claude" : (mine && mine.error) || S.ai.error;
@@ -852,7 +851,7 @@ async function sendFb() {
   S.feedbackUnits = [...(S.feedbackUnits || []), item.unit_id];
   renderResults();
   if (r.error) { toast(r.error, true); return; }
-  toast(r.kind === "lesson" ? "Đã thêm bài học: " + r.lesson_text : r.kind === "param" ? "Có đề xuất sửa tham số – xem Rà soát logic." : "Đã lưu đề xuất rule – xem Rà soát logic.");
+  toast(r.kind === "lesson" ? "Đã thêm bài học: " + r.lesson_text : r.kind === "param" ? "Đã lưu đề xuất sửa tham số." : "Đã lưu đề xuất rule.");
 }
 
 // ------------------------------------------------------------------ logic review
@@ -2060,36 +2059,37 @@ function renderPerf() {
   drawPerfCharts();
   drawPfListing();
 }
-// Converted product table (Ads Performance): cross sale / halo per Product line or per SKU, computed as before
-// (performance.cross_halo: same timeframe as the PL / SKU tables, PL level counts only sales between two PLs).
+// Converted product table (Ads Performance): one row per Product line, ▸ opens its SKUs (performance.cross_halo: same
+// timeframe as the PL / SKU tables; a PL row counts only sales between two PLs, a SKU row every sale to another SKU).
 // Rows = the PL / SKU tables' rows (every filter, SKU included); hovering a cell lists the counterparts (pfXdetHtml).
-S.pfCvBy = S.pfCvBy || "sku";
-function pfCvRow(r, by, i) {
-  const lead = i == null ? (by === "pl" ? "" : "<td></td><td></td>")  // Tổng row: blanks keep the columns aligned
-    : by === "pl" ? `<td><div class="pf-name" title="${esc(r.pl)}"><b>${esc(r.pl)}</b></div></td>`
-    : `<td data-no-i18n style="white-space:nowrap"><b>${esc(r.sku)}</b><div class="muted" style="font-size:11px">${esc(r.asin)}</div></td><td><div class="pf-name" title="${esc(r.pl)}">${esc(r.pl)}</div></td><td style="max-width:260px">${esc(r.product)}</td>`;
-  return `<tr${i == null ? ' style="font-weight:700"' : ` data-i="${i}"`}>${i == null ? `<td>Tổng</td>${lead}` : lead}${PF_CROSS.map(([k, , f]) =>
-    `<td class="n"${i == null ? "" : pfXdetAttr(by, r, k)}>${pfFmt[f](r.actual[k])}</td>`).join("")}</tr>`;
+S.pfCvOpen = S.pfCvOpen || new Set();
+const pfCvBy = (rows) => [...rows].sort((a, b) => (b.actual.cross_nmv || 0) - (a.actual.cross_nmv || 0));
+const pfCvCells = (r, table) => PF_CROSS.map(([k, , f]) => `<td class="n"${table ? pfXdetAttr(table, r, k) : ""}>${pfFmt[f](r.actual[k])}</td>`).join("");
+const pfCvChev = (open) => `<svg class="i" aria-hidden="true" style="transform:rotate(${open ? 90 : 0}deg)"><use href="#chev"/></svg>`;
+function pfCvRow(r, i, skus) {
+  if (i == null) return `<tr style="font-weight:700"><td>Tổng</td><td></td>${pfCvCells(r)}</tr>`;  // Tổng row
+  const open = S.pfCvOpen.has(r.pl);
+  return `<tr class="expandable" data-i="${i}" data-cvpl="${esc(r.pl)}" aria-expanded="${open}"><td><div class="pf-name" title="${esc(r.pl)}">${skus.length ? pfCvChev(open) : ""} <b>${esc(r.pl)}</b> <span class="muted num">(${skus.length})</span></div></td><td></td>${pfCvCells(r, "pl")}</tr>`
+    + (open ? skus.map((x) => `<tr class="child"><td data-no-i18n style="white-space:nowrap">↳ <b>${esc(x.sku)}</b> <span class="muted" style="font-size:11px">${esc(x.asin)}</span></td>
+      <td style="max-width:260px">${esc(x.product)}</td>${pfCvCells(x, "sku")}</tr>`).join("") : "");
 }
 const pfCvTotal = (rows) => ({ actual: Object.fromEntries(PF_CROSS.map(([k]) => [k, rows.reduce((a, r) => a + (r.actual[k] || 0), 0)])) });
 function pfConverted() {
-  const d = S.pf, by = S.pfCvBy;
+  const d = S.pf, tot = S.pfTot || {};
   if (!d.converted) return `<div class="card"><h2>Converted product</h2><div class="empty">Chưa có file Converted product – thêm ở “Chạy dữ liệu” để xem cross-sale / halo.</div></div>`;
-  const rows = [...((S.pfTot || {})[by] || {}).rows || []].sort((a, b) => (b.actual.cross_nmv || 0) - (a.actual.cross_nmv || 0));
+  const rows = pfCvBy((tot.pl || {}).rows || []), skus = {};
+  for (const x of (tot.sku || {}).rows || []) (skus[x.pl] ||= []).push(x);
   S.pfCvRows = rows;
-  const heads = (by === "pl" ? "<th>Product line</th>" : "<th>SKU</th><th>Product line</th><th>Product name</th>")
-    + PF_CROSS.map(([, label]) => `<th class="n">${label}</th>`).join("");
-  return `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Converted product${S.pfFilterNote || ""}</h2>
-    <div class="tabs" role="tablist" style="margin:0">${[["sku", "Theo SKU"], ["pl", "Theo Product line"]].map(([k, label]) =>
-      `<button type="button" role="tab" data-cvby="${k}" aria-selected="${k === by}">${label}</button>`).join("")}</div></div>
-    <div class="tbl" style="max-height:520px"><table data-cvtot="${by}" data-fz="${by === "pl" ? 1 : 2}"><thead><tr>${heads}</tr></thead>
-    <tbody>${rows.map((r, i) => pfCvRow(r, by, i)).join("") || `<tr><td colspan="${by === "pl" ? 5 : 7}" class="muted">Không có dữ liệu</td></tr>`}</tbody>
-    <tfoot>${pfCvRow(pfCvTotal(rows), by, null)}</tfoot></table></div>
-    <p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}.${by === "pl" ? " Theo Product line: chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính)." : ""} ${PF_CROSS_HINT}.</p>
+  const heads = "<th>Product line / SKU</th><th>Product name</th>" + PF_CROSS.map(([, label]) => `<th class="n">${label}</th>`).join("");
+  return `<div class="card"><h2>Converted product${S.pfFilterNote || ""}</h2>
+    <div class="tbl" style="max-height:520px"><table data-cvtot="pl" data-fz="1"><thead><tr>${heads}</tr></thead>
+    <tbody>${rows.map((r, i) => pfCvRow(r, i, pfCvBy(skus[r.pl] || []))).join("") || `<tr><td colspan="6" class="muted">Không có dữ liệu</td></tr>`}</tbody>
+    <tfoot>${pfCvRow(pfCvTotal(rows), null)}</tfoot></table></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. Bấm dòng Product line để xem các SKU. Dòng Product line chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính); dòng SKU tính mọi doanh số sang SKU khác, nên cộng các SKU có thể lớn hơn dòng PL. ${PF_CROSS_HINT}.</p>
     ${pfSrc([["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`;
 }
 function pfCvTotRedraw(t, vis) {  // the Tổng row follows the column filters, like the PL / SKU tables
-  t.tFoot.innerHTML = pfCvRow(pfCvTotal(vis.map((g) => (S.pfCvRows || [])[g[0].dataset.i]).filter(Boolean)), t.dataset.cvtot, null);
+  t.tFoot.innerHTML = pfCvRow(pfCvTotal(vis.map((g) => (S.pfCvRows || [])[g[0].dataset.i]).filter(Boolean)), null);
 }
 // Campaign table rows (head + SKU / ASIN children when expanded). Expand / collapse redraws only these rows, so the
 // page and the table keep their scroll position.
@@ -2389,8 +2389,14 @@ document.addEventListener("click", (e) => { for (const d of document.querySelect
 ["#pf-body", "#ad-body"].forEach((b) => $(b).addEventListener("click", (e) => {  // sort is handled by the Excel-style column menu (▾)
   const tab = e.target.closest("[data-td]");
   if (tab) { S.pfTodayTab = tab.dataset.td; renderPerf(); return; }
-  const cv = e.target.closest("[data-cvby]");
-  if (cv) { S.pfCvBy = cv.dataset.cvby; $("#pf-cv").innerHTML = pfConverted(); return; }
+  const cv = e.target.closest("tr[data-cvpl]");
+  if (cv) {  // ▸ a Product line: show / hide its SKUs, keeping the table's scroll position
+    const k = cv.dataset.cvpl, box = $("#pf-cv .tbl"), top = box ? box.scrollTop : 0;
+    S.pfCvOpen.has(k) ? S.pfCvOpen.delete(k) : S.pfCvOpen.add(k);
+    $("#pf-cv").innerHTML = pfConverted();
+    if ($("#pf-cv .tbl")) $("#pf-cv .tbl").scrollTop = top;
+    return;
+  }
   const cols = e.target.closest("[data-pfcols]");
   if (cols) { pfColChooser(cols); return; }
   if (e.target.closest("#pf-ads-login")) { e.preventDefault(); adsLoad(true); return; }

@@ -76,7 +76,8 @@
   <button title="Hourly" data-go="hourly"><svg class="i" aria-hidden="true"><use href="#clock"/></svg><span class="nl">Hourly</span></button>
   <!-- Trình chiếu tạm ẩn (tiết kiệm token Claude): bỏ `hidden` để bật lại -->
   <button title="Trình chiếu" data-go="present" hidden><svg class="i" aria-hidden="true"><use href="#screen"/></svg><span class="nl">Trình chiếu</span></button>
-  <button title="Rà soát logic" data-go="review" data-lead><svg class="i" aria-hidden="true"><use href="#scale"/></svg><span class="nl">Rà soát logic</span><span class="count med hidden" id="nav-review"></span></button>
+  <!-- Rà soát logic tạm ẩn (chưa dùng): bỏ `hidden` và bật LOGIC_REVIEW trong ai.py để dùng lại -->
+  <button title="Rà soát logic" data-go="review" data-lead hidden><svg class="i" aria-hidden="true"><use href="#scale"/></svg><span class="nl">Rà soát logic</span><span class="count med hidden" id="nav-review"></span></button>
   <button title="Bài học & Lịch sử" data-go="lessons"><svg class="i" aria-hidden="true"><use href="#book"/></svg><span class="nl">Bài học & Lịch sử</span></button>
   <div class="sep"></div>
   <button title="Cài đặt" data-go="settings"><svg class="i" aria-hidden="true"><use href="#gear"/></svg><span class="nl">Cài đặt</span></button>
@@ -258,11 +259,11 @@
         <button class="btn" id="cc-recheck2"><svg class="i" aria-hidden="true"><use href="#refresh"/></svg>Kiểm tra lại</button>
       </div>
       <p class="muted hidden" id="cc-hint" style="font-size:12px"></p>
-      <p class="muted" style="font-size:12px;margin-bottom:0">Khi Claude không sẵn sàng, app vẫn chạy rule và hiển thị cảnh báo; phần Insight / To-do / Rà soát logic sẽ trống. Dữ liệu gửi cho Claude chỉ là bảng tóm tắt alert, qua tài khoản Claude Code của bạn.</p>
+      <p class="muted" style="font-size:12px;margin-bottom:0">Khi Claude không sẵn sàng, app vẫn chạy rule và hiển thị cảnh báo; phần Insight / To-do sẽ trống. Dữ liệu gửi cho Claude chỉ là bảng tóm tắt alert, qua tài khoản Claude Code của bạn.</p>
     </div>
     <div class="card">
       <h2>Ghi chú cho Claude</h2>
-      <p class="muted" style="font-size:12px;margin-top:0">Claude đọc ghi chú này ở <b>mọi</b> lần chạy (phân tích, biên tập, rà soát logic, nhận xét đội, viết lại tin nhắn) và ưu tiên nó hơn các gợi ý khác.</p>
+      <p class="muted" style="font-size:12px;margin-top:0">Claude đọc ghi chú này ở <b>mọi</b> lần chạy (phân tích, biên tập, nhận xét đội, viết lại tin nhắn) và ưu tiên nó hơn các gợi ý khác.</p>
       <textarea id="claude-note" style="min-height:150px" maxlength="4000" placeholder="VD: Camp Brand là camp phòng thủ – không bao giờ đề xuất pause. Tháng này ưu tiên GMV hơn TACoS."></textarea>
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><span class="muted" id="note-count" style="font-size:12px"></span><span style="flex:1"></span><button class="btn primary" id="note-save">Lưu ghi chú</button></div>
     </div>
@@ -426,7 +427,7 @@
     <div><label>Vấn đề</label><div class="chips" role="group" id="fb-issue"><button aria-pressed="true">Sai nhãn</button><button aria-pressed="false">Sai mức độ</button><button aria-pressed="false">Thiếu bối cảnh</button><button aria-pressed="false">Data sai</button><button aria-pressed="false">Không nên alert</button></div></div>
     <div><label for="fbexp">Nhãn đúng phải là</label><select id="fbexp"><option value="">— để Claude đề xuất —</option><option>MAINTAIN</option><option>OPTIMIZE</option><option>SCALE UP</option><option>SCALE DOWN</option><option>CUT/OPTIMIZE</option><option>WAIT</option><option>Không cần alert</option></select></div>
     <div><label for="fbtxt">Vì sao chưa hợp lý?</label><textarea id="fbtxt" placeholder="VD: PL đang hết stock nên không thể scale up"></textarea></div>
-    <p class="muted" style="font-size:12px;margin:0">Claude sẽ so góp ý với logic (Config, Matrix_PL, Logic_Tiers) và đưa đề xuất sửa vào mục Rà soát logic.</p>
+    <p class="muted" style="font-size:12px;margin:0">Claude sẽ so góp ý với logic (Config, Matrix_PL, Logic_Tiers) và lưu đề xuất sửa.</p>
     <span style="flex:1"></span>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="fb-cancel">Huỷ</button><button class="btn primary" id="fb-send">Gửi góp ý</button></div>
   </aside>
