@@ -72,10 +72,10 @@
   <button title="Chạy dữ liệu" data-go="run" aria-current="page" data-lead><svg class="i" aria-hidden="true"><use href="#play"/></svg><span class="nl">Chạy dữ liệu</span></button>
   <button title="Kết quả" data-go="results"><svg class="i" aria-hidden="true"><use href="#bell"/></svg><span class="nl">Kết quả</span><span class="count hidden" id="nav-results"></span></button>
   <button title="Performance Review" data-go="perf"><svg class="i" aria-hidden="true"><use href="#trend"/></svg><span class="nl">Performance Review</span></button>
+  <button title="Ads Performance" data-go="ads"><svg class="i" aria-hidden="true"><use href="#chart"/></svg><span class="nl">Ads Performance</span></button>
   <button title="Hourly" data-go="hourly"><svg class="i" aria-hidden="true"><use href="#clock"/></svg><span class="nl">Hourly</span></button>
   <!-- Trình chiếu tạm ẩn (tiết kiệm token Claude): bỏ `hidden` để bật lại -->
   <button title="Trình chiếu" data-go="present" hidden><svg class="i" aria-hidden="true"><use href="#screen"/></svg><span class="nl">Trình chiếu</span></button>
-  <button title="Dashboard đội" data-go="dashboard"><svg class="i" aria-hidden="true"><use href="#chart"/></svg><span class="nl">Dashboard đội</span></button>
   <button title="Rà soát logic" data-go="review" data-lead><svg class="i" aria-hidden="true"><use href="#scale"/></svg><span class="nl">Rà soát logic</span><span class="count med hidden" id="nav-review"></span></button>
   <button title="Bài học & Lịch sử" data-go="lessons"><svg class="i" aria-hidden="true"><use href="#book"/></svg><span class="nl">Bài học & Lịch sử</span></button>
   <div class="sep"></div>
@@ -148,6 +148,7 @@
       <span style="flex:1"></span>
       <button class="btn" data-layout="perf" title="Kéo thả, thêm, bỏ khung trên trang này"><svg class="i" aria-hidden="true"><use href="#grid"/></svg>Bố cục</button>
     </div>
+    <div id="pf-slot"><div id="pf-shared"><!-- shared with Ads Performance: go() moves it to the open tab -->
     <div class="filters" style="margin-top:12px" id="pf-filters">
       <div><label id="pf-pic-l">PIC</label><details id="pf-pic" class="msel" aria-labelledby="pf-pic-l"><summary>Đang tải…</summary></details></div>
       <div><label for="pf-start">Từ ngày</label><input type="date" id="pf-start"></div>
@@ -157,8 +158,17 @@
       <div><label id="pf-sku-l">SKU</label><details id="pf-sku" class="msel" aria-labelledby="pf-sku-l"><summary>Tất cả</summary></details></div>
     </div>
     <div id="pf-tiles" style="margin-top:12px"></div>
+    </div></div>
   </div>
   <div id="pf-body" style="margin-top:12px"><div class="empty">Chưa có dữ liệu – chạy dữ liệu trước.</div></div>
+</section>
+
+<section id="ads">
+  <div class="pf-sticky">
+    <div><h1>Ads Performance</h1><p class="sub" style="margin:0" id="ad-sub">Campaign theo bộ lọc chung với Performance Review.</p></div>
+    <div id="ad-slot"></div>
+  </div>
+  <div id="ad-body" style="margin-top:12px"><div class="empty">Chưa có dữ liệu – chạy dữ liệu trước.</div></div>
 </section>
 
 <section id="hourly">
@@ -183,18 +193,6 @@
     <div id="hr-tiles" style="margin-top:12px"></div>
   </div>
   <div id="hr-body" style="margin-top:12px"><div class="empty">Chưa có dữ liệu – chạy dữ liệu trước.</div></div>
-</section>
-
-<section id="dashboard">
-  <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap">
-    <div><h1>Dashboard đội</h1><p class="sub" style="margin:0" id="db-sub">So sánh các PIC – mỗi người được đo so với target của chính họ.</p></div>
-    <span style="flex:1"></span>
-    <button class="btn" data-layout="dashboard" title="Kéo thả, thêm, bỏ khung trên trang này"><svg class="i" aria-hidden="true"><use href="#grid"/></svg>Bố cục</button>
-    <button class="btn" id="db-weights-btn" data-lead>Trọng số điểm</button>
-    <button class="btn primary" id="db-review-btn" data-lead><svg class="i" aria-hidden="true"><use href="#spark"/></svg>Nhận xét bởi Claude</button>
-  </div>
-  <div id="db-weights" class="card hidden" style="margin-top:12px"></div>
-  <div id="db-body" style="margin-top:12px"><div class="empty">Chưa có dữ liệu – chạy dữ liệu trước.</div></div>
 </section>
 
 <section id="present">

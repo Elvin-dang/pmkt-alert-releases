@@ -71,9 +71,8 @@ function go(id, tab) {
   $$("main section").forEach((s) => s.classList.toggle("on", s.id === id));
   $$("nav button[data-go]").forEach((b) => (b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   if (id === "review") loadReview();
-  if (id === "dashboard") loadDashboard();
   if (id === "present") loadDeck();
-  if (id === "perf") loadPerf();
+  if (id === "perf" || id === "ads") { $(id === "ads" ? "#ad-slot" : "#pf-slot").append($("#pf-shared")); loadPerf(); }  // one filter bar + tiles for both tabs
   if (id === "hourly") loadHourly();
   if (id === "lessons") loadLessons();
   if (id === "settings") loadSettings();
@@ -428,7 +427,7 @@ async function doRun() {
 
 // ------------------------------------------------------------------ results
 function setRun(r) {
-  S.run = r.result; S.ai = r.ai; S.runId = r.run_id; S.open.clear(); S.db = null;
+  S.run = r.result; S.ai = r.ai; S.runId = r.run_id; S.open.clear(); S.daily = null; loadDaily();
   const digest = [...S.run.digest].sort((a, b) => (b.pl_high + b.camp_high) - (a.pl_high + a.camp_high));
   if (S.pic !== ALL_PIC && !digest.some((d) => d.pic === S.pic)) S.pic = digest.length ? digest[0].pic : null;
   $("#pic").innerHTML = `<option value="${ALL_PIC}" ${S.pic === ALL_PIC ? "selected" : ""}>Tất cả PIC</option>`
@@ -471,6 +470,7 @@ function renderResults() {
     ${S.run.unreliable ? '<div class="warnbar"><svg class="i" aria-hidden="true"><use href="#alert"/></svg><b>CẢNH BÁO DATA</b> – xem tab Data trước khi action.</div>' : ""}
     ${logicBanner()}
     ${layoutHtml("results", {
+    daily: dailyHtml(),
     score: scoreModelHtml(d),
     kpis: `<div class="grid g5">
       <div class="card kpi"><div class="lbl">PL HIGH (pacing)</div><div class="val high num">${d.pl_high}</div></div>
@@ -1063,11 +1063,10 @@ function wire() {
   $("#zoom-in").onclick = () => setZoom((S.zoom || 1) + 0.1);
   $("#zoom-out").onclick = () => setZoom((S.zoom || 1) - 0.1);
   $("#zoom-reset").onclick = () => setZoom(1);
-  wireDashboard();
   $$("nav button[data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
-  $("#lang").onclick = () => { const l = I18N.lang === "en" ? "vi" : "en"; applyLang(l); store("lang", l); api.save_settings({ ui_lang: l }); if (S.db && $("#dashboard").classList.contains("on")) renderDashboard(); };
+  $("#lang").onclick = () => { const l = I18N.lang === "en" ? "vi" : "en"; applyLang(l); store("lang", l); api.save_settings({ ui_lang: l }); };
   $("#su-lang").onclick = () => $("#lang").click();
-  $("#theme").onclick = () => { const t = isDark() ? "light" : "dark"; applyTheme(t); store("theme", t); if (S.db && $("#dashboard").classList.contains("on")) renderDashboard(); };
+  $("#theme").onclick = () => { const t = isDark() ? "light" : "dark"; applyTheme(t); store("theme", t); };
   $("#cc-recheck").onclick = $("#cc-recheck2").onclick = checkClaude;
   $("#cc-install").onclick = installClaude;
   $("#cc-login").onclick = loginClaude;
@@ -1268,7 +1267,7 @@ async function loadLastRun() {
 if (window.pywebview && window.pywebview.api) init();
 else window.addEventListener("pywebviewready", init);
 
-// ------------------------------------------------------------------ dashboard
+// ------------------------------------------------------------------ charts
 // Categorical palette (dataviz reference, validated for this app's light #fff and dark #111A2C cards).
 const SERIES = {
   light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
@@ -1281,11 +1280,6 @@ function isDark() {
   return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
 }
 function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
-function picColor(pic, pics) {
-  if (pic === NO_PIC) return cssVar("--muted");
-  const named = pics.filter((p) => p !== NO_PIC).sort();
-  return SERIES[isDark() ? "dark" : "light"][named.indexOf(pic) % 8];  // colour follows the PIC, never its rank
-}
 // feedback #80: under the page's CSS zoom (#41) the browser gives the mouse offset in zoomed px while Chart.js lays out
 // in CSS px, so hover / click landed on the wrong day (80 % zoom: ~20 % to the left). Map the pointer back to CSS px.
 const ZOOM_POINTER = { id: "zoomPointer", beforeEvent(chart, args) {
@@ -1312,174 +1306,6 @@ function drawChart(id, config) {
   };
   charts[id] = new Chart(el, config);
 }
-const FMT = { x: (v) => (num(v) ? rhu(v) + "×" : "—"), "%": (v) => pct(v, 1) };
-async function loadDashboard() {
-  if (!S.runId) return;
-  $("#db-body").innerHTML = '<div class="muted"><span class="spin"></span> Đang tính…</div>';
-  const d = await api.dashboard(S.runId);
-  if (d.error) { $("#db-body").innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
-  S.db = d;
-  renderDashboard();
-}
-function renderDashboard() {
-  const d = S.db, sc = d.scorecard, pics = sc.pics.map((p) => p.pic);
-  $("#db-sub").textContent = `Data đến ${ddmm(sc.as_of)} · time gone ${pct(sc.time_gone)} · mỗi PIC đo so với target của chính họ; điểm 0–100 là xếp hạng tương đối (100 = tốt nhất).`;
-  const ranked = sc.pics.filter((p) => p.rank);
-  const metricOpts = sc.metrics.map((m) => `<option value="${m.key}" ${m.key === (S.dbMetric || "gmv_pace") ? "selected" : ""}>${esc(m.label)}</option>`).join("");
-  const tr = d.team_review;
-  const review = tr ? `${tr.summary ? `<p style="margin-top:0">${raw(tr.summary)}</p>` : ""}
-      ${tr.highlights.length ? "<h3 style='font-size:13px;margin:8px 0 4px'>Điểm mạnh</h3>" + tr.highlights.map((h) => `<div class="review-item"><span class="sev OK">${esc(h.pic)}</span> <b>${esc(metricLabel(h.metric))}</b><div>${raw(h.text)}</div></div>`).join("") : ""}
-      ${tr.improve.length ? "<h3 style='font-size:13px;margin:12px 0 4px'>Cần cải thiện</h3>" + tr.improve.map((h) => `<div class="review-item"><span class="sev MED">${esc(h.pic)}</span> <b>${esc(metricLabel(h.metric))}</b><div>${raw(h.text)}</div><div class="muted">→ ${raw(h.suggestion)}</div></div>`).join("") : ""}
-      <p class="muted" style="font-size:12px">${esc((tr.created || "").replace("T", " "))}${tr.dropped ? ` · đã bỏ ${tr.dropped} câu vì số liệu không khớp` : ""}</p>`
-    : '<div class="empty">Bấm “Nhận xét bởi Claude” để Claude so sánh các PIC dựa trên scorecard, xu hướng theo tuần và lịch sử các lần chạy.</div>';
-  $("#db-body").innerHTML = layoutHtml("dashboard", {
-    rank: `<div class="card"><h2>Xếp hạng tổng (điểm 0–100)</h2><div class="chartbox"><canvas id="ch-rank" role="img" aria-label="Điểm tổng theo PIC"></canvas></div></div>`,
-    review: `<div class="card"><h2>Nhận xét của Claude</h2><div id="db-review">${review}</div></div>`,
-    scorecard: `<div class="card"><h2>Scorecard</h2><div class="tbl"><table>
-      <thead><tr><th>#</th><th>PIC</th><th class="n">Điểm</th>${sc.metrics.map((m) => `<th class="n" title="${esc(m.label)}">${esc(m.short)}</th>`).join("")}<th class="n">HIGH</th><th class="n">Excess $</th></tr></thead>
-      <tbody>${sc.pics.map((p) => `<tr><td>${p.rank ? `<span class="rank ${p.rank === 1 ? "r1" : ""}">${p.rank}</span>` : "—"}</td>
-        <td style="white-space:nowrap"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${picColor(p.pic, pics)};margin-right:6px"></span>${esc(p.pic)}</td>
-        <td class="n"><b>${p.total ?? "—"}</b></td>
-        ${sc.metrics.map((m) => { const s = p.scores[m.key]; return `<td class="n"><div class="scorecell"><span class="num">${FMT[m.fmt](p.values[m.key])}</span>${s == null ? "" : `<span class="scorebar" title="điểm ${s}"><span style="width:${s}%"></span></span>`}</div></td>`; }).join("")}
-        <td class="n">${p.values.high_alerts}</td><td class="n">${money(p.values.excess_new)}</td></tr>`).join("")}</tbody></table></div>
-      <p class="muted" style="font-size:12px">${sc.metrics.map((m) => `<b>${esc(m.short)}</b>: ${esc(m.label)} (${m.higher_better ? "cao tốt" : "thấp tốt"})`).join(" · ")}<br>Thanh nhỏ = điểm của chỉ số (dài = tốt hơn so với các PIC khác). “${NO_PIC}” không được xếp hạng.</p></div>`,
-    pace: `<div class="card"><h2>Tiến độ GMV & spend so với time gone</h2><div class="chartbox"><canvas id="ch-pace" role="img" aria-label="Tiến độ GMV và spend theo PIC"></canvas></div>
-        <p class="muted" style="font-size:12px;margin:4px 0 0">% target tháng đã đạt. Vạch đứt = time gone (${pct(sc.time_gone)}): GMV dưới vạch là chậm, spend vượt vạch là tiêu nhanh.</p></div>`,
-    sev: `<div class="card"><h2>Mức cảnh báo theo PIC</h2><div class="chartbox"><canvas id="ch-sev" role="img" aria-label="Số cảnh báo HIGH, MED và cần theo dõi theo PIC"></canvas></div>
-        <p class="muted" style="font-size:12px;margin:4px 0 0">PL + campaign. “Theo dõi” = campaign đã action, đang chờ kiểm tra kết quả.</p></div>`,
-    plmap: `<div class="card"><h2>Bản đồ PL: GMV pace vs spend pace</h2><div class="chartbox tall"><canvas id="ch-plmap" role="img" aria-label="Mỗi chấm là một PL"></canvas></div>
-        <p class="muted" style="font-size:12px;margin:4px 0 0">Mỗi chấm là một PL (màu = PIC). Vạch đứt = đúng tiến độ (1×). Góc trên-trái: spend nhanh nhưng GMV chậm – cần xem trước. Góc dưới-phải: GMV tốt, spend còn room.</p></div>`,
-    excess: `<div class="card"><h2>Top 10 PL theo excess spend</h2><div class="chartbox tall"><canvas id="ch-excess" role="img" aria-label="Top PL theo excess spend"></canvas></div>
-        <p class="muted" style="font-size:12px;margin:4px 0 0">Excess = spend L7D vượt mức hợp lý theo ACoS target, cộng từ các campaign của PL.</p></div>`,
-    metric: `<div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">So sánh theo chỉ số</h2><span style="flex:1"></span><select id="db-metric" style="width:auto">${metricOpts}</select></div>
-        <div class="chartbox" style="margin-top:8px"><canvas id="ch-metric" role="img" aria-label="So sánh chỉ số giữa các PIC"></canvas></div></div>`,
-    week: `<div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Xu hướng theo tuần</h2><span style="flex:1"></span>
-        <select id="db-week" style="width:auto">${[["gmv", "GMV"], ["spend", "Ads spend"], ["tacos", "TACoS"], ["acos", "ACoS"]].map(([v, l]) => `<option value="${v}" ${v === (S.dbWeek || "gmv") ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-        <div class="chartbox" style="margin-top:8px"><canvas id="ch-week" role="img" aria-label="Xu hướng theo tuần"></canvas></div>
-        <p class="muted" style="font-size:12px;margin:4px 0 0">Tuần tính từ thứ Hai; tuần cuối có thể chưa đủ 7 ngày.</p></div>`,
-    share: `<div class="card"><h2>Tỷ trọng GMV theo tuần</h2>${pics.filter((p) => p !== NO_PIC).length >= 2 ? '<div class="chartbox"><canvas id="ch-share" role="img" aria-label="Tỷ trọng GMV của từng PIC theo tuần"></canvas></div>' : '<div class="empty">Cần từ 2 PIC trở lên.</div>'}</div>`,
-    runs: `<div class="card"><h2>Số alert HIGH qua các lần chạy</h2>${d.runs.length >= 2 ? '<div class="chartbox"><canvas id="ch-runs" role="img" aria-label="Alert HIGH qua các lần chạy"></canvas></div>' : '<div class="empty">Cần ít nhất 2 lần chạy để xem xu hướng.</div>'}</div>`,
-    ...dashExtras(sc) });
-  drawCharts();
-  drawDashExtras(sc);
-}
-function metricLabel(key) { return ((S.db?.scorecard.metrics || []).find((m) => m.key === key) || { label: key }).label; }
-function drawCharts() {
-  const d = S.db, sc = d.scorecard, pics = sc.pics.map((p) => p.pic);
-  const ranked = sc.pics.filter((p) => p.rank);
-  const blue = SERIES[isDark() ? "dark" : "light"][0];
-  drawChart("ch-rank", { type: "bar", data: { labels: ranked.map((p) => p.pic), datasets: [{ data: ranked.map((p) => p.total), backgroundColor: blue, borderRadius: 4, barThickness: 18 }] },
-    options: { indexAxis: "y", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `Điểm ${c.raw}` } } }, scales: { x: { min: 0, max: 100 }, y: { grid: { display: false } } } } });
-  const m = sc.metrics.find((x) => x.key === (S.dbMetric || "gmv_pace"));
-  const rows = sc.pics.filter((p) => p.values[m.key] != null);
-  drawChart("ch-metric", { type: "bar", data: { labels: rows.map((p) => p.pic), datasets: [{ data: rows.map((p) => p.values[m.key]), backgroundColor: rows.map((p) => picColor(p.pic, pics)), borderRadius: 4, barThickness: 18 }] },
-    options: { indexAxis: "y", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${m.label}: ${FMT[m.fmt](c.raw)}` } } },
-      scales: { x: { ticks: { callback: (v) => FMT[m.fmt](v) } }, y: { grid: { display: false } } } } });
-  const key = S.dbWeek || "gmv";
-  const weeks = [...new Set(d.weekly.map((r) => r.week))].sort();
-  const isRatio = key === "tacos" || key === "acos";
-  drawChart("ch-week", { type: "line", data: { labels: weeks.map(ddmm), datasets: pics.map((pic) => ({ label: pic, borderColor: picColor(pic, pics), backgroundColor: picColor(pic, pics), borderWidth: 2, pointRadius: 4, tension: 0,
-      data: weeks.map((w) => { const r = d.weekly.find((x) => x.pic === pic && x.week === w); return r ? r[key] : null; }) })) },
-    options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${isRatio ? pct(c.raw, 1) : money(c.raw)}` } } }, scales: { y: { ticks: { callback: (v) => (isRatio ? pct(v) : "$" + Number(v).toLocaleString("en-US")) } } } } });
-  drawExtraCharts(d, sc, pics);
-  if (d.runs.length >= 2) {
-    drawChart("ch-runs", { type: "line", data: { labels: d.runs.map((r) => `${ddmm(r.as_of)} (${r.run_id.slice(9, 13)})`),
-      datasets: pics.map((pic) => ({ label: pic, borderColor: picColor(pic, pics), backgroundColor: picColor(pic, pics), borderWidth: 2, pointRadius: 4, data: d.runs.map((r) => r.by_pic[pic]?.high ?? null) })) },
-      options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
-  }
-}
-// Dashed reference lines (time gone, on-pace 1×) drawn under the data.
-function refLines(lines) {
-  return { id: "ref", beforeDatasetsDraw(chart) {
-    const { ctx, chartArea: a, scales } = chart;
-    ctx.save(); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = cssVar("--muted");
-    for (const [axis, v] of lines) {
-      const sc = scales[axis]; if (!sc || v == null) continue;
-      const px = sc.getPixelForValue(v);
-      ctx.beginPath();
-      if (axis === "x") { ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); } else { ctx.moveTo(a.left, px); ctx.lineTo(a.right, px); }
-      ctx.stroke();
-    }
-    ctx.restore();
-  } };
-}
-function drawExtraCharts(d, sc, pics) {
-  const pal = SERIES[isDark() ? "dark" : "light"], surface = cssVar("--card") || (isDark() ? "#111A2C" : "#fff");
-  const named = sc.pics.filter((p) => p.pic !== NO_PIC && (p.values.gmv_pct != null || p.values.spend_pct != null));
-  drawChart("ch-pace", { type: "bar", plugins: [refLines([["x", sc.time_gone]])],
-    data: { labels: named.map((p) => p.pic), datasets: [
-      { label: "GMV % target", data: named.map((p) => p.values.gmv_pct), backgroundColor: pal[0], borderRadius: 4, barThickness: 12 },
-      { label: "Spend % target", data: named.map((p) => p.values.spend_pct), backgroundColor: pal[1], borderRadius: 4, barThickness: 12 }] },
-    options: { indexAxis: "y", plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${pct(c.raw, 1)} (time gone ${pct(sc.time_gone)})` } } },
-      scales: { x: { beginAtZero: true, suggestedMax: sc.time_gone * 1.2, ticks: { callback: (v) => pct(v) } }, y: { grid: { display: false } } } } });
-
-  const dg = (S.run?.digest || []).filter((x) => x.pic !== NO_PIC);
-  const sevSet = [["HIGH", (x) => x.pl_high + x.camp_high, "--high"], ["MED", (x) => x.pl_med + x.camp_med, "--med"], [I18N.t("Theo dõi"), (x) => x.camp_followup, "--info"]];
-  drawChart("ch-sev", { type: "bar",
-    data: { labels: dg.map((x) => x.pic), datasets: sevSet.map(([label, f, v]) => ({ label, data: dg.map(f), backgroundColor: cssVar(v), borderColor: surface, borderWidth: 1, barThickness: 16 })) },
-    options: { indexAxis: "y", scales: { x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }, y: { stacked: true, grid: { display: false } } } } });
-
-  const pls = (S.run?.pl || []).filter((r) => num(r.gmv_pace) && num(r.spend_pace));
-  const cap = (v) => Math.min(v, 3);  // ponytail: extreme paces pinned at 3× so the cloud stays readable; tooltip shows the real value
-  const plPics = [...new Set(pls.map((r) => r.pic))];
-  drawChart("ch-plmap", { type: "scatter", plugins: [refLines([["x", 1], ["y", 1]])],
-    data: { datasets: plPics.map((pic) => ({ label: pic, backgroundColor: picColor(pic, pics), borderColor: surface, borderWidth: 2, pointRadius: 5, pointHoverRadius: 7,
-      data: pls.filter((r) => r.pic === pic).map((r) => ({ x: cap(r.gmv_pace), y: cap(r.spend_pace), r })) })) },
-    options: { interaction: { mode: "nearest", intersect: true },
-      plugins: { tooltip: { callbacks: { label: (c) => { const r = c.raw.r; return `${r.pl} (${r.pic}) · GMV ${rhu(r.gmv_pace)}× · spend ${rhu(r.spend_pace)}× · ${short(r.pacing_action)}`; } } } },
-      scales: { x: { min: 0, suggestedMax: 1.5, title: { display: true, text: "GMV pace (× time gone)" } }, y: { min: 0, suggestedMax: 1.5, title: { display: true, text: "Spend pace (× time gone)" } } } } });
-
-  const ex = {};
-  (S.run?.camp || []).forEach((c) => { if (c.excess > 0) { const k = c.pl; ex[k] = ex[k] || { pl: c.pl, pic: c.pic, v: 0 }; ex[k].v += c.excess; } });
-  const top = Object.values(ex).sort((a, b) => b.v - a.v).slice(0, 10);
-  drawChart("ch-excess", { type: "bar",
-    data: { labels: top.map((x) => x.pl), datasets: [{ data: top.map((x) => x.v), backgroundColor: top.map((x) => picColor(x.pic, pics)), borderRadius: 4, barThickness: 14 }] },
-    options: { indexAxis: "y", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${top[c.dataIndex].pic}: ${money(c.raw)}` } } },
-      scales: { x: { beginAtZero: true, ticks: { callback: (v) => "$" + Number(v).toLocaleString("en-US") } }, y: { grid: { display: false } } } } });
-  if (!top.length) { const el = document.getElementById("ch-excess"); if (el) el.parentElement.innerHTML = '<div class="empty">Không có excess spend.</div>'; }
-
-  if (document.getElementById("ch-share")) {
-    const weeks = [...new Set(d.weekly.map((r) => r.week))].sort();
-    const tot = Object.fromEntries(weeks.map((w) => [w, d.weekly.filter((r) => r.week === w).reduce((a, r) => a + (r.gmv || 0), 0)]));
-    drawChart("ch-share", { type: "bar",
-      data: { labels: weeks.map(ddmm), datasets: [...pics.filter((p) => p !== NO_PIC), ...(d.weekly.some((r) => r.pic === NO_PIC) ? [NO_PIC] : [])].map((pic) => ({ label: pic, backgroundColor: picColor(pic, pics), borderColor: surface, borderWidth: 1,
-        data: weeks.map((w) => { const r = d.weekly.find((x) => x.pic === pic && x.week === w); return r && tot[w] ? r.gmv / tot[w] : 0; }) })) },
-      options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${pct(c.raw, 1)}` } } },
-        scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, min: 0, max: 1, ticks: { callback: (v) => pct(v) } } } } });
-  }
-}
-async function teamReview() {
-  const b = $("#db-review-btn");
-  b.disabled = true; b.innerHTML = '<span class="spin"></span> Claude đang phân tích…';
-  const r = await api.team_review(S.runId);
-  b.disabled = false; b.innerHTML = '<svg class="i" aria-hidden="true"><use href="#spark"/></svg>Nhận xét bởi Claude';
-  if (bad(r)) return;
-  S.db.team_review = r;
-  renderDashboard();
-}
-function renderWeights() {
-  const sc = S.db.scorecard;
-  $("#db-weights").innerHTML = `<h2>Trọng số điểm</h2><p class="muted" style="font-size:12px;margin-top:0">0 = không tính chỉ số đó. Mặc định mọi chỉ số bằng nhau (1).</p>
-    <div class="grid g4">${sc.metrics.map((m) => `<div><label for="w-${m.key}">${esc(m.label)}</label><input type="text" inputmode="decimal" id="w-${m.key}" data-w="${m.key}" value="${sc.weights[m.key] ?? 1}"></div>`).join("")}</div>
-    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn primary" id="w-save">Lưu & tính lại</button><button class="btn" id="w-reset">Về mặc định</button></div>`;
-}
-function wireDashboard() {
-  $("#db-review-btn").onclick = teamReview;
-  $("#db-weights-btn").onclick = () => { if (!S.db) return; renderWeights(); $("#db-weights").classList.toggle("hidden"); };
-  $("#db-weights").addEventListener("click", async (e) => {
-    if (e.target.id === "w-save" || e.target.id === "w-reset") {
-      const w = {};
-      $$("#db-weights [data-w]").forEach((i) => (w[i.dataset.w] = e.target.id === "w-reset" ? 1 : Number(i.value.replace(",", ".")) || 0));
-      if (!bad(await api.save_score_weights(w))) { $("#db-weights").classList.add("hidden"); loadDashboard(); }
-    }
-  });
-  $("#db-body").addEventListener("change", (e) => {
-    if (e.target.id === "db-metric") { S.dbMetric = e.target.value; drawCharts(); }
-    if (e.target.id === "db-week") { S.dbWeek = e.target.value; drawCharts(); }
-    if (e.target.id === "db-daily") { S.dbDaily = e.target.value; renderDashboard(); }
-  });
-}
-
 // ------------------------------------------------------------------ team: Supabase sign-in, Lead / Member
 S.role = null;
 const NOT_SIGNED = "Chưa đăng nhập nhóm";
@@ -1786,11 +1612,11 @@ const PF_METRICS = [["gmv", "GMV", "money"], ["rs", "RS", "int"], ["spend", "Ads
 // Product line and SKU tables (feedback #48, #58): Total pfm (GMV, RS), then Ads pfm, with a divider before it (no shading).
 const PF_PL_ADS = [["ads_nmv", "Ads NMV", "money", true], ["ads_rs", "Ads RS", "int", true], ["ads_rs_share", "%PPC RS/Total", "pct", true]];
 // Cross sale (this product's ads → other products) and halo effect (other products' ads → this product), from the
-// Converted product file (USD) – shown only when that file was loaded.
+// Converted product file (USD): the Converted product table of Ads Performance (pfConverted), not the PL / SKU tables.
 const PF_CROSS = [["cross_nmv", "Cross-sale NMV", "money", true], ["cross_rs", "Cross-sale RS", "int", true],
   ["halo_nmv", "Halo NMV", "money", true], ["halo_rs", "Halo RS", "int", true]];
-const PF_ADS = new Set(["spend", "tacos", "acos", ...PF_PL_ADS.map(([k]) => k), ...PF_CROSS.map(([k]) => k)]);
-const pfMetrics = (table, hide = new Set()) => [...PF_METRICS, ...PF_PL_ADS, ...(S.pf && S.pf.converted ? PF_CROSS : [])]
+const PF_ADS = new Set(["spend", "tacos", "acos", ...PF_PL_ADS.map(([k]) => k)]);
+const pfMetrics = (table, hide = new Set()) => [...PF_METRICS, ...PF_PL_ADS]
   .filter(([k]) => !hide.has(k));
 const pfAdsCls = (table, hide) => {  // metric key → " pf-ads" (+ " pf-ads0" on the first visible Ads column); " pf-g" opens each metric group (feedback #49)
   const first = pfMetrics(table, hide).find(([k]) => PF_ADS.has(k));
@@ -1799,7 +1625,7 @@ const pfAdsCls = (table, hide) => {  // metric key → " pf-ads" (+ " pf-ads0" o
 // Show / hide columns of the Product line and SKU tables (a metric hides its Tgt/Act/% together); remembered per machine.
 const PF_COLS = {
   pl: [["action", "PL action code"], ["reason", "Reason"]],
-  sku: [["pl", "Product line"], ["product", "Product name"], ["ineligible", "Ineligible status"], ["stock", "Current stock"], ["incoming", "Incoming"], ["listing", "Listing issue"]],
+  sku: [["pl", "Product line"], ["product", "Product name"], ["ineligible", "Ineligible status"], ["listing", "Listing issue"]],
 };
 function pfHidden(table) { try { return new Set(JSON.parse(store(`pfHide_${table}`) || "[]")); } catch { return new Set(); } }
 const pfCells = (cells, hide) => cells.filter(([k]) => !hide.has(k)).map(([, h]) => h).join("");
@@ -1860,7 +1686,7 @@ function pfXdetHtml(td) {
 const pfDiv = (a, b) => (b && a != null ? a / b : null);
 function pfTotal(rows) {
   const sum = (o, ks) => Object.fromEntries(ks.map((k) => [k, rows.reduce((a, r) => a + (r[o][k] || 0), 0)]));
-  const t = sum("target", ["gmv", "rs", "spend"]), a = sum("actual", ["gmv", "rs", "spend", "ads_nmv", "ads_rs", ...PF_CROSS.map(([k]) => k)]);
+  const t = sum("target", ["gmv", "rs", "spend"]), a = sum("actual", ["gmv", "rs", "spend", "ads_nmv", "ads_rs"]);
   t.tacos = pfDiv(t.spend, t.gmv); a.tacos = pfDiv(a.spend, a.gmv); a.acos = pfDiv(a.spend, a.ads_nmv); a.ads_rs_share = pfDiv(a.ads_rs, a.rs);
   return { target: t, actual: a, achieve: Object.fromEntries(["gmv", "rs", "spend", "tacos"].map((k) => [k, pfDiv(a[k], t[k])])) };
 }
@@ -1912,17 +1738,19 @@ const pfDefaultFilter = () => ({ pic: S.pfPic || (S.pic && S.pic !== ALL_PIC ? [
 function prefetchPerf(runId) {
   S.pfPrefetch = { runId, p: api.performance(pfDefaultFilter(), runId) };
 }
+// Performance Review and Ads Performance (the Campaign table) share one load, filter bar and tiles.
+const pfBodies = (html) => { $("#pf-body").innerHTML = html; $("#ad-body").innerHTML = html; };
 async function loadPerf(keepFilters) {
-  if (!S.runId && !(S.role && !RUNNER(S.role))) { $("#pf-body").innerHTML = '<div class="empty">Chưa có dữ liệu – chạy dữ liệu trước.</div>'; return; }
+  if (!S.runId && !(S.role && !RUNNER(S.role))) { pfBodies('<div class="empty">Chưa có dữ liệu – chạy dữ liệu trước.</div>'); return; }
   if (!keepFilters && S.pf && S.pfRunId === S.runId) { renderPerf(); return; }  // already loaded for this run – no refetch on tab switch
   if (!keepFilters && S.pfLoading) return;  // a background/preload fetch for this run is already in flight
   const f = keepFilters ? { pic: S.pfPic, start: $("#pf-start").value, end: $("#pf-end").value, pl: S.pfPl, leader: S.pfLeader, sku: S.pfSku } : pfDefaultFilter();
-  $("#pf-body").innerHTML = '<div class="muted"><span class="spin"></span> Đang tính…</div>';
+  pfBodies('<div class="muted"><span class="spin"></span> Đang tính…</div>');
   S.pfLoading = true;
   const pre = !keepFilters && S.pfPrefetch && S.pfPrefetch.runId === S.runId ? S.pfPrefetch.p : null;
   S.pfPrefetch = null;
   const d = await (pre || api.performance(f, S.runId)).finally(() => { S.pfLoading = false; });
-  if (d.error) { $("#pf-body").innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
+  if (d.error) { pfBodies(`<div class="empty">${esc(d.error)}</div>`); return; }
   S.pf = d; S.pfRunId = S.runId;
   const ff = d.filters;
   S.pfPic = ff.pic; S.pfLeader = ff.leader.filter((p) => ff.leaders.includes(p)); S.pfPl = ff.pl.filter((p) => ff.pls.includes(p));
@@ -1981,46 +1809,14 @@ function pfToday(t, hd, days = {}) {
       <tbody>${rows || `<tr><td colspan="${cols}" class="muted" style="text-align:center">No data</td></tr>`}</tbody></table></div>
   </div>`;
 }
-// Nearest incoming shipment of the SKU + a flag when its arrival window moved since the previous data day (history.incoming_changes).
+// Labels of a moved arrival window since the previous data day (history.incoming_changes), used by the push table.
 const INC_CHANGE = { earlier: ["Về sớm hơn", "OK"], delay: ["Bị delay", "HIGH"], changed: ["Đổi thời gian incoming", "MED"] };
-function pfIncoming(x) {
-  if (!x) return "—";
-  const [txt, sev] = INC_CHANGE[x.change] || [];
-  return `${Math.round(x.qty).toLocaleString("en-US")}<div class="muted" style="font-size:11px" data-no-i18n>${esc(x.window)}</div>${txt
-    ? `<span class="sev ${sev}" title="Lần trước: ${esc(x.prev || "")}">${txt}</span>` : ""}`;
-}
-// Change drivers (feedback #32, #51): which PL / SKU moved GMV, Ads Spend, Real Sale or TACOS – a day vs the day before,
-// a week (7 days to the day) vs the 7 days before, or month-to-date vs the same days of the month before. Every PL and
-// its SKUs (collapsed under the PL) + a total row; fetched on demand (api.performance_drivers) for the picked day/period.
-// Pick the day with the select or by clicking it on the GMV / Ads Spend / TACOS charts.
 const PF_DRV = [["spend", "Ads Spend"], ["gmv", "GMV"], ["rs", "RS"], ["tacos", "TACOS"]];
-const PF_DRV_P = [["day", "Theo ngày", "hôm trước"], ["week", "Theo tuần", "tuần trước"], ["month", "Theo tháng", "tháng trước"]];
-S.pfDrvOpen = S.pfDrvOpen || new Set();
 const ppDelta = (v) => (num(v) ? (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(2) + " pp" : "—");
 const pfSpan = ([a, b]) => (a === b ? ddmm(a) : `${ddmm(a)}–${ddmm(b)}`);
-async function pfDrvLoad(day, p) {
-  const req = { k: `${day}|${p}`, pf: S.pf };
-  if (S.pfDrvReq && S.pfDrvReq.k === req.k && S.pfDrvReq.pf === req.pf) return;  // already in flight
-  S.pfDrvReq = req;
-  const f = S.pf.filters;
-  const r = await api.performance_drivers({ pic: f.pic, leader: f.leader, pl: f.pl, sku: S.pfSku, end: f.end }, day, p, S.pfRunId);
-  if (S.pfDrvReq !== req) return;  // superseded by another day / period / filter
-  S.pfDrvReq = null;
-  S.pfDrv = { ...r, day, period: p, pf: req.pf };
-  pfDrvRedraw();
-}
-function pfDrivers(note) {
-  const days = S.pf.daily.map((x) => x.date);
-  if (!days.includes(S.pfDrvDay)) S.pfDrvDay = days[days.length - 1];
-  const day = S.pfDrvDay;
-  const [p, , was] = PF_DRV_P.find(([k]) => k === S.pfDrvP) || PF_DRV_P[0];
-  const d = S.pfDrv && S.pfDrv.day === day && S.pfDrv.period === p && S.pfDrv.pf === S.pf ? S.pfDrv : null;
-  if (!d) pfDrvLoad(day, p);
-  return drvCard("pf", d, { days, day, p, was, periods: PF_DRV_P, note, help: "Theo ngày = ngày chọn so với ngày liền trước · Theo tuần = 7 ngày đến ngày chọn so với 7 ngày trước đó · Theo tháng = từ đầu tháng đến ngày chọn so với cùng các ngày của tháng trước. Mọi PL (bấm ▸ để xem các SKU), xếp theo độ lớn của Δ đang chọn · RS = Real Sale (units) · bấm 1 ngày trên biểu đồ GMV / Ads Spend / TACOS để xem ngày đó. Đóng góp Δ TACOS = (Δ Ads Spend − TACOS cả phạm vi kỳ trước × Δ GMV) / GMV cả phạm vi kỳ này; cộng các dòng PL = thay đổi TACOS của cả phạm vi (dương = kéo TACOS lên)." });
-}
-// The change-driver card, shared by Performance Review and Hourly (feedback #84). ns ("pf" / "hr") names its controls
-// (#ns-drv-day, #ns-drv-p) and its state (S[ns + "DrvM"] sort tab, S[ns + "DrvOpen"] expanded PLs); d = the loaded
-// drivers (null = loading). o: days, day, p / was / periods (no periods = no compare select), note, cut (extra summary
+// The change-driver card of Hourly (feedback #84; PL / SKU and PIC / Sales leader). ns ("hr" / "hp") names its controls
+// (#ns-drv-day) and its state (S[ns + "DrvM"] sort tab, S[ns + "DrvOpen"] expanded PLs); d = the loaded
+// drivers (null = loading). o: days, day, p / was, note, cut (extra summary
 // text), help (footnote), title / lead (card title / first column, default PL / SKU), extra (controls before the day select).
 // Sub-rows without an ASIN are labelled by their PL (Hourly: PIC / Sales Leader → PL).
 function drvCard(ns, d, o) {
@@ -2048,7 +1844,7 @@ function drvCard(ns, d, o) {
   const head = !t ? "" : `<b class="num">${pfSpan(d.cur)}</b> so với <b class="num">${pfSpan(d.prev)}</b>${o.cut || ""} · cả phạm vi: Δ GMV <b class="num">${moneyDelta(t.d_gmv) || "—"}</b> · Δ Ads Spend <b class="num">${moneyDelta(t.d_spend) || "—"}</b> · TACOS <b class="num">${pct(t.tacos_prev, 1)} → ${pct(t.tacos, 1)}</b>${d.partial ? " · kỳ trước có ngày trước dữ liệu đã tải" : ""}`;
   const th = (lbl, n) => `<th class="n">${lbl} ${n}</th>`;
   return `<div class="card" data-drvns="${ns}"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">${o.title || "PL / SKU nào làm GMV · Ads Spend · TACOS thay đổi"}${note}</h2>
-    ${o.extra || ""}${o.periods ? `<select id="${ns}-drv-p" aria-label="So sánh">${o.periods.map(([k, label]) => `<option value="${k}" ${k === p ? "selected" : ""}>${label}</option>`).join("")}</select>` : ""}
+    ${o.extra || ""}
     <select id="${ns}-drv-day" aria-label="Ngày" data-no-i18n>${days.map((x) => `<option value="${x}" ${x === day ? "selected" : ""}>${ddmm(x)}/${x.slice(0, 4)}</option>`).join("")}</select></div>
     <div class="tabs" role="tablist" style="margin:6px 0">${PF_DRV.map(([k, label]) => `<button type="button" role="tab" data-drvm="${k}" aria-selected="${k === m}">Xếp theo Δ ${label}</button>`).join("")}</div>
     <p class="muted" style="font-size:12px;margin:0 0 6px">${head}</p>
@@ -2113,7 +1909,6 @@ document.addEventListener("change", (e) => {
   drvRedraw($('#pf-body [data-w="push"]'), () => pfPush(S.pf.push));
 });
 document.addEventListener("toggle", (e) => { if (e.target.id === "pf-push") store("pfPushOpen", e.target.open ? "1" : "0"); }, true);
-function pfDrvRedraw() { drvRedraw($('#pf-body [data-w="drivers"]'), () => pfDrivers(S.pfDrvNote)); }
 function drvRedraw(w, html) {  // keeps the table's scroll position (expand / collapse, sort tab, loaded)
   if (!w) return;
   const sc = w.querySelector(".tbl"), top = sc ? sc.scrollTop : 0;
@@ -2209,8 +2004,6 @@ function renderPerf() {
     `<td data-no-i18n style="white-space:nowrap"><b>${esc(r.sku)}</b><div class="muted" style="font-size:11px">${esc(r.asin)}</div></td>` + pfCells([
       ["pl", `<td><div class="pf-name" title="${esc(r.pl)}">${esc(r.pl)}</div></td>`], ["product", `<td style="max-width:220px">${esc(r.product)}</td>`],
       ["ineligible", `<td>${pfInelig(r.ineligible)}</td>`],
-      ["stock", `<td class="n">${pfStock(r.stock)}</td>`],
-      ["incoming", `<td class="n">${pfIncoming(r.incoming)}</td>`],
       ["listing", `<td>${r.listing_issue ? `<span class="sev MED">${esc(r.listing_issue)}</span>` : '<span class="muted">—</span>'}</td>`]], hs), gone, "", hs, "sku", i)).join("");
   // Listed when the campaign has an ASIN matching every filter (PIC ∧ leader ∧ PL server-side, ∧ SKU here).
   const campList = pfSort(d.campaigns.filter((c) => (c.skus || []).some(pfCampSkuOn)), "camp");
@@ -2224,7 +2017,7 @@ function renderPerf() {
       <td class="n">${lostCell(r)}</td><td class="n">${r.count}</td></tr>`).join("");
   const plNote = d.filters.pl.length ? ` · lọc theo <b>${esc(d.filters.pl.join(", "))}</b>` : "";
   const skuNote = S.pfSku.length ? ` · SKU <b data-no-i18n>${esc(S.pfSku.join(", "))}</b>` : "";
-  S.pfDrvNote = plNote + skuNote;
+  S.pfFilterNote = plNote + skuNote;  // the Converted product card (#pf-cv) redraws on its own
   $("#pf-tiles").innerHTML = `
     <div class="grid pf-tiles">
       ${tile("Time gone / Campaign gone", `${pct(t.time_gone)} / ${t.campaign_gone == null ? "—" : pct(t.campaign_gone)}`, "theo tháng của khung thời gian")}
@@ -2239,35 +2032,64 @@ function renderPerf() {
     pl: `<div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1">Product line</h2>${pfColsBtn("pl")}</div><div class="tbl pf-tbl"><table data-pftot="pl" data-fz="1">
       <thead><tr>${pfTh("Product line", "pl", "pl")}${pfMetricHeads("pl", hp)}${pfCells([["action", "<th>PL action code</th>"], ["reason", "<th>Reason</th>"]], hp)}</tr></thead>
       <tbody>${pls || '<tr><td colspan="15" class="muted">Không có dữ liệu</td></tr>'}</tbody><tfoot>${pfTotRow("pl", plList)}</tfoot></table></div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">%Achieve: <span class="pf-ach ok">xanh</span> = tốt (GMV/RS ≥ ${pct(gone)} campaign gone · Ads spend ≤ campaign gone · TACOS ≤ 100%), <span class="pf-ach bad">đỏ</span> = ngược lại.<br>Các cột sau vạch kẻ là Ads pfm (Ads Spend, TACOS, ACOS, Ads NMV, Ads RS, %PPC RS/Total = Ads RS ÷ RS); phía trước là Total pfm (GMV, RS).${d.converted ? `<br>${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.` : ""}</p>
-      ${pfSrc([["Số liệu raw daily đến", (d.days || {}).raw], d.converted && ["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`,
+      <p class="muted" style="font-size:12px;margin:6px 0 0">%Achieve: <span class="pf-ach ok">xanh</span> = tốt (GMV/RS ≥ ${pct(gone)} campaign gone · Ads spend ≤ campaign gone · TACOS ≤ 100%), <span class="pf-ach bad">đỏ</span> = ngược lại.<br>Các cột sau vạch kẻ là Ads pfm (Ads Spend, TACOS, ACOS, Ads NMV, Ads RS, %PPC RS/Total = Ads RS ÷ RS); phía trước là Total pfm (GMV, RS).</p>
+      ${pfSrc([["Số liệu raw daily đến", (d.days || {}).raw]])}</div>`,
     c1: `<div class="card"><h2>GMV target & actual · Ads NMV · %Ads RS${plNote}${skuNote}</h2><div class="chartbox"><canvas id="pf-c1" role="img" aria-label="GMV theo ngày"></canvas></div></div>`,
     c2: `<div class="card"><h2>Ads Spend target & actual · ACOS${plNote}${skuNote}</h2><div class="chartbox"><canvas id="pf-c2" role="img" aria-label="Ads spend theo ngày"></canvas></div></div>`,
     c3: `<div class="card"><h2>TACOS target & actual${plNote}${skuNote}</h2><div class="chartbox"><canvas id="pf-c3" role="img" aria-label="TACOS theo ngày"></canvas></div></div>`,
-    drivers: pfDrivers(plNote + skuNote),
     sku: `<div class="card"><div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1">SKU${plNote}${skuNote}</h2>${pfColsBtn("sku")}</div><div class="tbl pf-tbl" style="max-height:560px"><table data-pftot="sku" data-fz="${1 + !hs.has("pl") + !hs.has("product")}">
-      <thead><tr>${pfTh("SKU", "sku", "sku")}${pfCells([["pl", pfTh("Product line", "pl", "sku")], ["product", pfTh("Product name", "product", "sku")], ["ineligible", "<th>Ineligible status</th>"],
-        ["stock", pfTh("Current stock", "stock", "sku", "n")], ["incoming", '<th class="n" title="USA Inventory Y4A-AMZ › report, cột W–AV: đợt hàng về gần nhất">Incoming</th>'], ["listing", pfTh("Listing issue", "listing_issue", "sku")]], hs)}${pfMetricHeads("sku", hs)}</tr></thead>
+      <thead><tr>${pfTh("SKU", "sku", "sku")}${pfCells([["pl", pfTh("Product line", "pl", "sku")], ["product", pfTh("Product name", "product", "sku")], ["ineligible", "<th>Ineligible status</th>"], ["listing", pfTh("Listing issue", "listing_issue", "sku")]], hs)}${pfMetricHeads("sku", hs)}</tr></thead>
       <tbody>${skuRows || '<tr><td colspan="21" class="muted">Không có SKU</td></tr>'}</tbody><tfoot>${pfTotRow("sku", skuList)}</tfoot></table></div>
-      ${d.converted ? `<p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. ${PF_CROSS_HINT}.</p>` : ""}
       ${pfSrc([["Số liệu raw daily đến", (d.days || {}).raw], ["Ineligible status: INELIGIBLE ASIN đến", (d.days || {}).ineligible],
-        ["Listing issue cập nhật", (d.days || {}).listing], ["Incoming: Inventory ngày", (d.days || {}).incoming],
-        d.converted && ["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`,
+        ["Listing issue cập nhật", (d.days || {}).listing]])}</div>`,
     push: pfPush(d.push),
-    camp: `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
-      <span id="pf-ads-st" class="muted" style="font-size:12px">${pfAdsHead()}</span>
-      <input type="search" id="pf-camp-q" placeholder="Tìm campaign / SKU / ASIN…" aria-label="Tìm" value="${esc(S.pfCampQ)}" style="max-width:260px"></div><div class="tbl" style="max-height:520px"><table>
-      <thead><tr><th></th><th class="ads-col" title="Trạng thái trên Ads (ads.yes4all.com) – bấm để bật/tắt">On/Off</th>${pfTh("Campaign name", "campaign", "camp")}<th class="n ads-bud-col" title="Budget trên Ads (ads.yes4all.com) – bấm để sửa">Budget</th>${pfTh("Ads Spend", "spend", "camp", "n")}${pfTh("Ads NMV", "nmv", "camp", "n")}${pfTh("Ads Order", "orders", "camp", "n")}${pfTh("ACOS", "acos", "camp", "n")}${pfTh("Clicks", "clicks", "camp", "n")}${pfTh("CPC", "cpc", "camp", "n")}${d.converted ? pfTh("Cross-sale NMV", "cross_nmv", "camp", "n") + pfTh("Cross-sale RS", "cross_rs", "camp", "n") : ""}${pfTh("Trend Spend L7D", "trend_spend", "camp", "n")}${pfTh("Trend ACOS L7D", "trend_acos", "camp", "n")}${pfTh("Last action", "last_action", "camp")}${pfTh("Alert", "alert", "camp")}</tr></thead>
-      <tbody id="pf-camp-body">${camps || `<tr><td colspan="${d.converted ? 16 : 14}" class="muted">Không có campaign</td></tr>`}</tbody></table></div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">Data ads_camp đến <b class="num">${d.ads_last ? `${ddmm(d.ads_last)}/${d.ads_last.slice(0, 4)}` : "—"}</b> · Bấm dòng campaign để xem chi tiết theo SKU & ASIN.${d.converted ? `<br>${PF_CROSS_NOTE} – đến <b class="num">${d.converted_last ? `${ddmm(d.converted_last)}/${d.converted_last.slice(0, 4)}` : "—"}</b>. ${PF_CAMP_CROSS_HINT}.` : ""}</p></div>`,
     issues: `<div class="card"><h2>Listing issue theo ngày${plNote}${skuNote} <span class="td-n" data-xf-count>${issues.length}</span></h2><div class="tbl" style="max-height:420px"><table>
       <thead><tr><th>Ngày</th><th>SKU</th><th>Product line</th><th>Listing issue</th><th class="n" title="${LOST_FORMULA}">Est GMV lost</th><th class="n" title="Số ngày SKU bị issue này trong khung thời gian">Số lần</th></tr></thead>
       <tbody>${issueRows || '<tr><td colspan="6" class="muted" style="text-align:center">Không có listing issue trong khung thời gian</td></tr>'}</tbody></table></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Tổng est GMV lost: <b class="num" data-xf-sum="4">${money(lostSum)}</b> · lịch sử listing lưu ${d.history_days || 0}/30 ngày gần nhất (mỗi lần chạy lưu 1 ngày) · ${LOST_FORMULA}.</p></div>` });
+  $("#ad-sub").textContent = $("#pf-sub").textContent;
+  $("#ad-body").innerHTML = `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
+      <span id="pf-ads-st" class="muted" style="font-size:12px">${pfAdsHead()}</span>
+      <input type="search" id="pf-camp-q" placeholder="Tìm campaign / SKU / ASIN…" aria-label="Tìm" value="${esc(S.pfCampQ)}" style="max-width:260px"></div><div class="tbl" style="max-height:520px"><table>
+      <thead><tr><th></th><th class="ads-col" title="Trạng thái trên Ads (ads.yes4all.com) – bấm để bật/tắt">On/Off</th>${pfTh("Campaign name", "campaign", "camp")}<th class="n ads-bud-col" title="Budget trên Ads (ads.yes4all.com) – bấm để sửa">Budget</th>${pfTh("Ads Spend", "spend", "camp", "n")}${pfTh("Ads NMV", "nmv", "camp", "n")}${pfTh("Ads Order", "orders", "camp", "n")}${pfTh("ACOS", "acos", "camp", "n")}${pfTh("Clicks", "clicks", "camp", "n")}${pfTh("CPC", "cpc", "camp", "n")}${d.converted ? pfTh("Cross-sale NMV", "cross_nmv", "camp", "n") + pfTh("Cross-sale RS", "cross_rs", "camp", "n") : ""}${pfTh("Trend Spend L7D", "trend_spend", "camp", "n")}${pfTh("Trend ACOS L7D", "trend_acos", "camp", "n")}${pfTh("Last action", "last_action", "camp")}${pfTh("Alert", "alert", "camp")}</tr></thead>
+      <tbody id="pf-camp-body">${camps || `<tr><td colspan="${d.converted ? 16 : 14}" class="muted">Không có campaign</td></tr>`}</tbody></table></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Data ads_camp đến <b class="num">${d.ads_last ? `${ddmm(d.ads_last)}/${d.ads_last.slice(0, 4)}` : "—"}</b> · Bấm dòng campaign để xem chi tiết theo SKU & ASIN.${d.converted ? `<br>${PF_CROSS_NOTE} – đến <b class="num">${d.converted_last ? `${ddmm(d.converted_last)}/${d.converted_last.slice(0, 4)}` : "—"}</b>. ${PF_CAMP_CROSS_HINT}.` : ""}</p></div>
+    <div id="pf-cv" style="margin-top:12px">${pfConverted()}</div>`;
   pfCampFilter();
   if (!S.ads.tried) { S.ads.tried = true; adsLoad(false); }  // saved Ads session only – never pops a login by itself
   drawPerfCharts();
   drawPfListing();
+}
+// Converted product table (Ads Performance): cross sale / halo per Product line or per SKU, computed as before
+// (performance.cross_halo: same timeframe as the PL / SKU tables, PL level counts only sales between two PLs).
+// Rows = the PL / SKU tables' rows (every filter, SKU included); hovering a cell lists the counterparts (pfXdetHtml).
+S.pfCvBy = S.pfCvBy || "sku";
+function pfCvRow(r, by, i) {
+  const lead = i == null ? (by === "pl" ? "" : "<td></td><td></td>")  // Tổng row: blanks keep the columns aligned
+    : by === "pl" ? `<td><div class="pf-name" title="${esc(r.pl)}"><b>${esc(r.pl)}</b></div></td>`
+    : `<td data-no-i18n style="white-space:nowrap"><b>${esc(r.sku)}</b><div class="muted" style="font-size:11px">${esc(r.asin)}</div></td><td><div class="pf-name" title="${esc(r.pl)}">${esc(r.pl)}</div></td><td style="max-width:260px">${esc(r.product)}</td>`;
+  return `<tr${i == null ? ' style="font-weight:700"' : ` data-i="${i}"`}>${i == null ? `<td>Tổng</td>${lead}` : lead}${PF_CROSS.map(([k, , f]) =>
+    `<td class="n"${i == null ? "" : pfXdetAttr(by, r, k)}>${pfFmt[f](r.actual[k])}</td>`).join("")}</tr>`;
+}
+const pfCvTotal = (rows) => ({ actual: Object.fromEntries(PF_CROSS.map(([k]) => [k, rows.reduce((a, r) => a + (r.actual[k] || 0), 0)])) });
+function pfConverted() {
+  const d = S.pf, by = S.pfCvBy;
+  if (!d.converted) return `<div class="card"><h2>Converted product</h2><div class="empty">Chưa có file Converted product – thêm ở “Chạy dữ liệu” để xem cross-sale / halo.</div></div>`;
+  const rows = [...((S.pfTot || {})[by] || {}).rows || []].sort((a, b) => (b.actual.cross_nmv || 0) - (a.actual.cross_nmv || 0));
+  S.pfCvRows = rows;
+  const heads = (by === "pl" ? "<th>Product line</th>" : "<th>SKU</th><th>Product line</th><th>Product name</th>")
+    + PF_CROSS.map(([, label]) => `<th class="n">${label}</th>`).join("");
+  return `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Converted product${S.pfFilterNote || ""}</h2>
+    <div class="tabs" role="tablist" style="margin:0">${[["sku", "Theo SKU"], ["pl", "Theo Product line"]].map(([k, label]) =>
+      `<button type="button" role="tab" data-cvby="${k}" aria-selected="${k === by}">${label}</button>`).join("")}</div></div>
+    <div class="tbl" style="max-height:520px"><table data-cvtot="${by}" data-fz="${by === "pl" ? 1 : 2}"><thead><tr>${heads}</tr></thead>
+    <tbody>${rows.map((r, i) => pfCvRow(r, by, i)).join("") || `<tr><td colspan="${by === "pl" ? 5 : 7}" class="muted">Không có dữ liệu</td></tr>`}</tbody>
+    <tfoot>${pfCvRow(pfCvTotal(rows), by, null)}</tfoot></table></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}.${by === "pl" ? " Theo Product line: chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính)." : ""} ${PF_CROSS_HINT}.</p>
+    ${pfSrc([["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`;
+}
+function pfCvTotRedraw(t, vis) {  // the Tổng row follows the column filters, like the PL / SKU tables
+  t.tFoot.innerHTML = pfCvRow(pfCvTotal(vis.map((g) => (S.pfCvRows || [])[g[0].dataset.i]).filter(Boolean)), t.dataset.cvtot, null);
 }
 // Campaign table rows (head + SKU / ASIN children when expanded). Expand / collapse redraws only these rows, so the
 // page and the table keep their scroll position.
@@ -2483,18 +2305,13 @@ function drawPerfCharts() {
   const line = (label, key, color, axis, dash) => ({ type: "line", label, data: d.map((x) => x[key]), borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 2, borderDash: dash || [], yAxisID: axis, order: 1, spanGaps: true });
   const pctAxis = { position: "right", grid: { display: false }, ticks: { callback: (v) => pct(v) }, beginAtZero: true };
   const tip = (fmts) => ({ callbacks: { label: (c) => `${c.dataset.label}: ${fmts[c.dataset.yAxisID](c.raw)}` } });
-  const onClick = (e, els) => { if (els.length) { S.pfDrvDay = d[els[0].index].date; pfDrvRedraw(); } };  // → change drivers card
   drawChart("pf-c1", { type: "bar", data: { labels, datasets: [bar(I18N.t("GMV target"), "gmv_target", grey), bar("GMV actual", "gmv", pal[0]), bar("Ads NMV", "ads_nmv", pal[2]), line("%Ads RS / Total RS", "ads_rs_share", pal[1], "y1")] },
-    options: { onClick, plugins: { tooltip: tip({ y: money, y1: (v) => pct(v, 1) }) }, scales: { y: { beginAtZero: true, ticks: { callback: money0 } }, y1: pctAxis } } });
+    options: { plugins: { tooltip: tip({ y: money, y1: (v) => pct(v, 1) }) }, scales: { y: { beginAtZero: true, ticks: { callback: money0 } }, y1: pctAxis } } });
   drawChart("pf-c2", { type: "bar", data: { labels, datasets: [bar(I18N.t("Ads Spend target"), "spend_target", grey), bar("Ads Spend actual", "spend", pal[1]), line("ACOS", "acos", pal[4], "y1")] },
-    options: { onClick, plugins: { tooltip: tip({ y: money, y1: (v) => pct(v, 1) }) }, scales: { y: { beginAtZero: true, ticks: { callback: money0 } }, y1: pctAxis } } });
+    options: { plugins: { tooltip: tip({ y: money, y1: (v) => pct(v, 1) }) }, scales: { y: { beginAtZero: true, ticks: { callback: money0 } }, y1: pctAxis } } });
   drawChart("pf-c3", { type: "line", data: { labels, datasets: [line("TACOS target", "tacos_target", grey, "y", [5, 4]), line("TACOS actual", "tacos", pal[0], "y")] },
-    options: { onClick, plugins: { tooltip: tip({ y: (v) => pct(v, 1) }) }, scales: { y: { beginAtZero: true, ticks: { callback: (v) => pct(v) } } } } });
+    options: { plugins: { tooltip: tip({ y: (v) => pct(v, 1) }) }, scales: { y: { beginAtZero: true, ticks: { callback: (v) => pct(v) } } } } });
 }
-document.addEventListener("change", (e) => {
-  if (e.target.id === "pf-drv-day") { S.pfDrvDay = e.target.value; pfDrvRedraw(); }
-  if (e.target.id === "pf-drv-p") { S.pfDrvP = e.target.value; pfDrvRedraw(); }
-});
 for (const id of ["#pf-start", "#pf-end"]) {
   document.addEventListener("change", (e) => { if (e.target.matches(id)) { S.pfSku = []; loadPerf(true); } });
 }
@@ -2569,13 +2386,11 @@ document.addEventListener("input", (e) => {  // "Tìm…" box inside any .msel p
   for (const x of e.target.parentNode.querySelectorAll("label:not(.all), .ssel-list button")) x.style.display = x.textContent.toLowerCase().includes(q) ? "" : "none";
 });
 document.addEventListener("click", (e) => { for (const d of document.querySelectorAll("details.ssel[open]")) if (!d.contains(e.target)) d.open = false; });
-$("#pf-body").addEventListener("click", (e) => {  // sort is handled by the Excel-style column menu (▾)
+["#pf-body", "#ad-body"].forEach((b) => $(b).addEventListener("click", (e) => {  // sort is handled by the Excel-style column menu (▾)
   const tab = e.target.closest("[data-td]");
   if (tab) { S.pfTodayTab = tab.dataset.td; renderPerf(); return; }
-  const drv = e.target.closest("[data-drvm]");
-  if (drv) { S.pfDrvM = drv.dataset.drvm; pfDrvRedraw(); return; }
-  const dpl = e.target.closest("tr[data-drvpl]");
-  if (dpl) { const k = dpl.dataset.drvpl; S.pfDrvOpen.has(k) ? S.pfDrvOpen.delete(k) : S.pfDrvOpen.add(k); pfDrvRedraw(); return; }
+  const cv = e.target.closest("[data-cvby]");
+  if (cv) { S.pfCvBy = cv.dataset.cvby; $("#pf-cv").innerHTML = pfConverted(); return; }
   const cols = e.target.closest("[data-pfcols]");
   if (cols) { pfColChooser(cols); return; }
   if (e.target.closest("#pf-ads-login")) { e.preventDefault(); adsLoad(true); return; }
@@ -2611,12 +2426,12 @@ $("#pf-body").addEventListener("click", (e) => {  // sort is handled by the Exce
     const camp = S.pfOpenCamp.has(c) && (S.pfCampList || []).find((x) => x.campaign === c);
     if (camp && S.ads.states && S.ads.asins[camp.campaign_id] === undefined) adsAsins(camp.campaign_id);
   }
-});
+}));
 
 // feedback #53: hovering Last action shows every action of that day, like an Excel cell note (fixed, so the
 // scrolling table does not clip it).
 // feedback #61: the same panel on a Cross-sale / Halo cell of the Product line / SKU tables (pfXdetHtml).
-$("#pf-body").addEventListener("mouseover", (e) => {
+["#pf-body", "#ad-body"].forEach((b) => $(b).addEventListener("mouseover", (e) => {
   const td = e.target.closest("[data-anote], [data-xdet]");
   let tip = $("#anote");
   if (!td) { tip?.classList.add("hidden"); return; }
@@ -2627,8 +2442,8 @@ $("#pf-body").addEventListener("mouseover", (e) => {
   const r = td.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + "px";
   tip.style.top = (r.bottom + 4 + tip.offsetHeight > innerHeight ? Math.max(8, r.top - tip.offsetHeight - 4) : r.bottom + 4) + "px";
-});
-$("#pf-body").addEventListener("mouseleave", () => $("#anote")?.classList.add("hidden"));
+}));
+["#pf-body", "#ad-body"].forEach((b) => $(b).addEventListener("mouseleave", () => $("#anote")?.classList.add("hidden")));
 
 // ---------------------------------------------------------------- Excel-style column filter + sort (every table)
 // Pure DOM enhancer: adds a ▾ menu to each header (Sort A→Z / Z→A + checkbox value filter with search).
@@ -2657,6 +2472,7 @@ function xfApply(t) {
     for (const el of card.querySelectorAll("[data-xf-sum]")) { el.dataset.xfAll ??= el.textContent; el.textContent = filt.length ? money(vis.reduce((a, g) => a + (xfNum(xfText(g[0], +el.dataset.xfSum)) || 0), 0)) : el.dataset.xfAll; }
   }
   if (t.dataset.pftot && t.tFoot && S.pfTot) pfTotRedraw(t, vis);  // feedback #56: the frozen Tổng row follows the column filters
+  if (t.dataset.cvtot && t.tFoot) pfCvTotRedraw(t, vis);
   if (t.dataset.hrtot) hrTotRedraw(t);  // feedback #77: same for the Hourly tables
   fzApply(t);  // a redrawn Tổng row gets its frozen cells back
   if (st.sort) {
@@ -3215,21 +3031,13 @@ document.addEventListener("keydown", (e) => {
 // 30-column grid in the user's order and width (settings.layouts). No saved layout = the original page.
 // Widget: [key, label, span of a 30-column row (10 = ⅓, 15 = ½, 30 = full …), shown by default]. Not-default ones are the extras.
 const WIDGETS = {
-  results: [["score", "Mô hình chấm điểm (Department / PIC)", 30, true], ["kpis", "Chỉ số cảnh báo", 30, true],
+  results: [["daily", "Target vs actual theo ngày từng PIC", 30, true], ["score", "Mô hình chấm điểm (Department / PIC)", 30, true], ["kpis", "Chỉ số cảnh báo", 30, true],
     ["tabs", "Cảnh báo · To-do · Insight · Data", 30, true],
     ["r-actions", "Số PL theo action", 15, false], ["r-excess", "Top campaign theo excess spend", 15, false],
     ["r-follow", "Campaign đang theo dõi kết quả", 30, false]],
   perf: [["insight", "Insight tổng quan", 30, true], ["today", "Tóm tắt hôm nay", 30, true], ["listing", "Listing (Keepa) – khi lọc đúng 1 SKU", 30, true], ["pl", "Bảng Product line", 30, true],
     ["c1", "Biểu đồ GMV · Ads NMV · %Ads RS", 15, true], ["c2", "Biểu đồ Ads Spend · ACOS", 15, true], ["c3", "Biểu đồ TACOS", 30, true],
-    ["drivers", "PL / SKU làm GMV · Spend · TACOS thay đổi", 30, true],
-    ["sku", "Bảng SKU", 30, true], ["push", "SKU có thể push", 30, true], ["camp", "Bảng Campaign", 30, true], ["issues", "Listing issue theo ngày", 30, true]],
-  dashboard: [["rank", "Xếp hạng tổng", 18, true], ["review", "Nhận xét của Claude", 12, true], ["scorecard", "Scorecard", 30, true],
-    ["pace", "Tiến độ GMV & spend", 15, true], ["sev", "Mức cảnh báo theo PIC", 15, true],
-    ["plmap", "Bản đồ PL", 15, true], ["excess", "Top 10 PL theo excess spend", 15, true],
-    ["metric", "So sánh theo chỉ số", 15, true], ["week", "Xu hướng theo tuần", 15, true],
-    ["share", "Tỷ trọng GMV theo tuần", 15, true], ["runs", "Alert HIGH qua các lần chạy", 15, true],
-    ["d-excess", "Excess spend theo PIC", 15, false], ["d-action", "Tỉ lệ action & cải thiện theo PIC", 15, false],
-    ["d-target", "Target tháng theo PIC", 30, false], ["d-daily", "Target vs actual theo ngày từng PIC", 30, true]],
+    ["sku", "Bảng SKU", 30, true], ["push", "SKU có thể push", 30, true], ["issues", "Listing issue theo ngày", 30, true]],
   hourly: [["h-c1", "Biểu đồ GMV · Ads Spend · TACOS theo giờ", 15, true], ["h-c2", "Biểu đồ lũy kế so với target", 15, true],
     ["h-c3", "Biểu đồ so với kỳ trước theo giờ", 30, true], ["h-cpc", "Biểu đồ CPC theo giờ so với kỳ trước", 30, true], ["h-c4", "Biểu đồ Impression · Glance view · Click theo giờ", 30, true], ["h-sku", "Performance theo giờ · SKU", 30, true], ["h-pl", "Performance theo giờ · Product line", 30, true],
     ["h-drv", "PL / SKU làm GMV · Spend · TACOS thay đổi", 30, true],  // feedback #84
@@ -3238,12 +3046,12 @@ const WIDGETS = {
     ["h-rsku", "Target & actual theo khung ngày · SKU", 30, true], ["h-mpl", "Target & actual cả tháng · Product line", 30, true],
     ["h-msku", "Target & actual cả tháng · SKU", 30, true]],
 };
-const PAGE_NAME = { results: "Kết quả", perf: "Performance Review", dashboard: "Dashboard đội", hourly: "Hourly" };
+const PAGE_NAME = { results: "Kết quả", perf: "Performance Review", hourly: "Hourly" };
 const SPANS = [[10, "⅓"], [12, "⅖"], [15, "½"], [18, "⅗"], [20, "⅔"], [30, "Cả hàng"]];
 function defaultLayout(page) { return WIDGETS[page].filter((w) => w[3]).map(([key, , span]) => ({ key, span })); }
 // Default widgets added in an update ([page, key, the widget it follows]): a layout saved before gets them too, until
 // the user saves a layout again (the save records them in layouts.seen, so removing one sticks).
-const NEW_WIDGETS = [["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"], ["hourly", "h-drvp", "h-drv"]];
+const NEW_WIDGETS = [["results", "daily", ""], ["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"], ["hourly", "h-drvp", "h-drv"]];
 function layoutOf(page) {
   const known = new Set(WIDGETS[page].map((w) => w[0])), saved = (S.layouts || {})[page];
   const ok = Array.isArray(saved) && saved.filter((w) => w && known.has(w.key) && SPANS.some(([n]) => n === w.span));
@@ -3640,20 +3448,20 @@ async function pushHourly() {
 }
 setInterval(pushHourly, 5 * 60 * 1000);
 
-// ---- Dashboard extras
-function dashExtras(sc) {
-  const named = sc.pics.filter((p) => p.pic !== NO_PIC);
-  return {
-    "d-excess": chartCard("Excess spend theo PIC", "ch-x-excess", "Spend L7D vượt mức hợp lý theo ACoS target – cộng các campaign alert mới."),
-    "d-action": chartCard("Tỉ lệ action & cải thiện theo PIC", "ch-x-action", "Action 7 ngày = camp alert được action trong 7 ngày; Đang cải thiện = action đang có kết quả tốt."),
-    "d-target": `<div class="card"><h2>Target tháng theo PIC</h2><div class="tbl"><table>
-      <thead><tr><th>PIC</th><th class="n">Số PL</th><th class="n">GMV target</th><th class="n">GMV MTD</th><th class="n">% GMV</th><th class="n">Spend target</th><th class="n">Spend MTD</th><th class="n">% spend</th><th class="n">TACoS</th><th class="n">TACoS target</th></tr></thead>
-      <tbody>${named.map((p) => { const v = p.values; return `<tr><td>${esc(p.pic)}</td><td class="n">${v.pl_count}</td><td class="n">${money(v.target_gmv)}</td><td class="n">${money(v.gmv_mtd)}</td>
-        <td class="n">${pfAchieve(v.gmv_pct, "gmv", sc.time_gone)}</td><td class="n">${money(v.target_spend)}</td><td class="n">${money(v.spend_mtd)}</td>
-        <td class="n">${pfAchieve(v.spend_pct, "spend", sc.time_gone)}</td><td class="n">${pct(v.tacos, 1)}</td><td class="n">${pct(v.target_tacos, 1)}</td></tr>`; }).join("")}</tbody></table></div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">Time gone ${pct(sc.time_gone)}: % GMV <b style="color:var(--ok)">xanh</b> khi ≥ time gone, % spend xanh khi ≤ time gone.</p></div>`,
-    "d-daily": dailyPicCard(S.db.daily_pic),
-  };
+// ---- Target vs actual per day and PIC (first block of Kết quả; loaded on its own after each setRun)
+async function loadDaily() {
+  const runId = S.runId;
+  S.dailyErr = null;
+  const d = await api.daily_pic_table(runId);
+  if (runId !== S.runId) return;  // another report was opened meanwhile
+  if (d && d.error) S.dailyErr = d.error; else S.daily = d;
+  const w = $('#results-body [data-w="daily"]');
+  if (w) w.innerHTML = dailyHtml();
+}
+function dailyHtml() {
+  if (S.daily) return dailyPicCard(S.daily);
+  const msg = S.dailyErr ? esc(S.dailyErr) : '<span class="spin"></span> Đang tính…';
+  return `<div class="card"><h2>Target vs actual theo ngày từng PIC</h2><div class="${S.dailyErr ? "empty" : "muted"}">${msg}</div></div>`;
 }
 // Per PIC, grouped by metric: Target / Actual / %Achieve on adjacent rows (rows with no data, e.g. Promotion target, are left out).
 // Every row carries PIC + metric so the column filter and "Tải bảng" export stay flat; repeats are only hidden visually (.rep).
@@ -3661,8 +3469,9 @@ const DAILY_ROWS = [["gmv", "GMV", "money"], ["spend", "PPC", "money"], ["tacos"
 function dailyPicCard(dp) {
   if (!dp) return "";
   // feedback #83: with "Tất cả PIC", a Tổng team block (sums; TACOS / %Promo/GMV / %Achieve from the sums) comes first
-  const team = !S.dbDaily && dp.team && dp.pics.length > 1 ? [{ pic: "Tổng team", rows: dp.team.rows, team: true }] : [];
-  const pics = [...team, ...dp.pics.filter((p) => !S.dbDaily || p.pic === S.dbDaily)];
+  const one = S.pic && S.pic !== ALL_PIC ? S.pic : null;  // follows the page's PIC filter
+  const team = !one && dp.team && dp.pics.length > 1 ? [{ pic: "Tổng team", rows: dp.team.rows, team: true }] : [];
+  const pics = [...team, ...dp.pics.filter((p) => !one || p.pic === one)];
   const wd = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
   const dcls = dp.days.map((d) => { const w = new Date(d + "T00:00").getDay(); return [w === 0 || w === 6 ? "we" : "", d === dp.as_of ? "today" : d > dp.as_of ? "fut" : ""].join(" "); });
   const cols = [["mtd", "sum"], ["month", "sum end"], ...dp.days.map((_, i) => [i, dcls[i]])];
@@ -3677,24 +3486,12 @@ function dailyPicCard(dp) {
         return `<td class="n ${c} ${k}">${t}</td>`;
       }).join("")}</tr>`);
   }).join("")).join("");
-  return `<div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Target vs actual theo ngày từng PIC</h2><span style="flex:1"></span>
-      <select id="db-daily" style="width:auto"><option value="">Tất cả PIC</option>${dp.pics.map((p) => `<option ${p.pic === S.dbDaily ? "selected" : ""}>${esc(p.pic)}</option>`).join("")}</select></div>
+  return `<div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Target vs actual theo ngày từng PIC</h2></div>
     <div class="tbl dp" style="margin-top:8px"><table><thead><tr><th>PIC</th><th>Chỉ số</th><th>Loại</th><th class="n sum">MTD</th><th class="n sum end">Cả tháng</th>${dp.days.map((d, i) => `<th class="n ${dcls[i]}">${wd[new Date(d + "T00:00").getDay()]}<br>${ddmm(d)}</th>`).join("")}</tr></thead>
       <tbody>${body || '<tr><td colspan="5" class="muted" style="text-align:center">Không có PIC</td></tr>'}</tbody></table></div>
     <p class="muted" style="font-size:12px;margin:6px 0 0">Time gone ${pct(dp.time_gone)}. Target ngày = target tháng (KPI) × %Contribution của ngày (sheet Summary; không có thì chia đều). Actual cả tháng = MTD ÷ phần tháng đã qua theo %Contribution. %Achieve xanh khi GMV/RS ≥ 100%, PPC/TACOS/Promotion ≤ 100%. Promotion chưa có target trong dữ liệu đang đọc.</p>
     <p class="muted" style="font-size:12px;margin:2px 0 0">Cột tô xanh = hôm nay, nền xám = cuối tuần, ngày tương lai làm mờ.</p></div>`;
 }
-function drawDashExtras(sc) {
-  const pics = sc.pics.map((p) => p.pic), named = sc.pics.filter((p) => p.pic !== NO_PIC), pal = SERIES[isDark() ? "dark" : "light"];
-  if (document.getElementById("ch-x-excess"))
-    drawChart("ch-x-excess", hbar(named.map((p) => p.pic), named.map((p) => p.values.excess_new), named.map((p) => picColor(p.pic, pics)), money));
-  if (document.getElementById("ch-x-action"))
-    drawChart("ch-x-action", { type: "bar", data: { labels: named.map((p) => p.pic), datasets: [
-      { label: "Action 7 ngày", data: named.map((p) => p.values.action_rate), backgroundColor: pal[0], borderRadius: 4, barThickness: 14 },
-      { label: "Đang cải thiện", data: named.map((p) => p.values.followup_success), backgroundColor: pal[2], borderRadius: 4, barThickness: 14 }] },
-    options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${pct(c.raw, 1)}` } } }, scales: { y: { beginAtZero: true, max: 1, ticks: { callback: (v) => pct(v) } }, x: { grid: { display: false } } } } });
-}
-
 // ---- layout window: drag to reorder, pick widths, remove / add widgets; saved to settings for every page
 const LAY = { page: "results", draft: null, drag: null };
 function openLayout(page) {
@@ -3729,7 +3526,6 @@ async function saveLayout() {
   $("#lay").classList.remove("on");
   if (S.run && S.pic) renderResults();
   if (S.pf) renderPerf();
-  if (S.db) renderDashboard();
   if (S.hr) renderHourly();
   toast("Đã lưu bố cục");
 }
