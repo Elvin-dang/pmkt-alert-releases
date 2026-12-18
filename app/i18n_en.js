@@ -1085,6 +1085,8 @@ window.I18N_EN = {
 "Theo Product line": "By product line",
 "Chưa có file Converted product – thêm ở “Chạy dữ liệu” để xem cross-sale / halo.": "No Converted product file – add it in “Run data” to see cross-sale / halo.",
 "Product line / SKU": "Product line / SKU",
+"Ads NMV lấy theo bảng Campaign (ads_camp): SKU = tổng Ads NMV của SKU đó trên mọi campaign, Product line = cộng các SKU.": "Ads NMV follows the Campaign table (ads_camp): a SKU = its Ads NMV summed over every campaign, a product line = the sum of its SKUs.",
+"Ads NMV (ads_camp) đến": "Ads NMV (ads_camp) to",
 "Bấm dòng Product line để xem các SKU. Dòng Product line chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính); dòng SKU tính mọi doanh số sang SKU khác, nên cộng các SKU có thể lớn hơn dòng PL.": "Click a product line row to see its SKUs. A product line row counts only sales between two different PLs (sales within one PL do not); a SKU row counts every sale to another SKU, so the SKUs can add up to more than the PL row.",
 "Campaign theo bộ lọc chung với Performance Review.": "Campaigns, with the filters shared with Performance Review.",
 "Thực tế theo khung thời gian so với target của tháng.": "Actuals for the timeframe vs the month's target.",

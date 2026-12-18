@@ -2062,31 +2062,37 @@ function renderPerf() {
 // Converted product table (Ads Performance): one row per Product line, ▸ opens its SKUs (performance.cross_halo: same
 // timeframe as the PL / SKU tables; a PL row counts only sales between two PLs, a SKU row every sale to another SKU).
 // Rows = the PL / SKU tables' rows (every filter, SKU included); hovering a cell lists the counterparts (pfXdetHtml).
+// Ads NMV = the Campaign table's data (ads_camp, to its own last day): a SKU sums its ASIN over every campaign, a PL its SKUs.
 S.pfCvOpen = S.pfCvOpen || new Set();
 const pfCvBy = (rows) => [...rows].sort((a, b) => (b.actual.cross_nmv || 0) - (a.actual.cross_nmv || 0));
 const pfCvCells = (r, table) => PF_CROSS.map(([k, , f]) => `<td class="n"${table ? pfXdetAttr(table, r, k) : ""}>${pfFmt[f](r.actual[k])}</td>`).join("");
+const pfCvAdsTd = (v) => `<td class="n">${money(v)}</td>`;
 const pfCvChev = (open) => `<svg class="i" aria-hidden="true" style="transform:rotate(${open ? 90 : 0}deg)"><use href="#chev"/></svg>`;
 function pfCvRow(r, i, skus) {
-  if (i == null) return `<tr style="font-weight:700"><td>Tổng</td><td></td>${pfCvCells(r)}</tr>`;  // Tổng row
+  if (i == null) return `<tr style="font-weight:700"><td>Tổng</td><td></td>${pfCvAdsTd(r.ads)}${pfCvCells(r)}</tr>`;  // Tổng row
   const open = S.pfCvOpen.has(r.pl);
-  return `<tr class="expandable" data-i="${i}" data-cvpl="${esc(r.pl)}" aria-expanded="${open}"><td><div class="pf-name" title="${esc(r.pl)}">${skus.length ? pfCvChev(open) : ""} <b>${esc(r.pl)}</b> <span class="muted num">(${skus.length})</span></div></td><td></td>${pfCvCells(r, "pl")}</tr>`
+  return `<tr class="expandable" data-i="${i}" data-cvpl="${esc(r.pl)}" aria-expanded="${open}"><td><div class="pf-name" title="${esc(r.pl)}">${skus.length ? pfCvChev(open) : ""} <b>${esc(r.pl)}</b> <span class="muted num">(${skus.length})</span></div></td><td></td>${pfCvAdsTd(S.pfCvPlAds[r.pl] || 0)}${pfCvCells(r, "pl")}</tr>`
     + (open ? skus.map((x) => `<tr class="child"><td data-no-i18n style="white-space:nowrap">↳ <b>${esc(x.sku)}</b> <span class="muted" style="font-size:11px">${esc(x.asin)}</span></td>
-      <td style="max-width:260px">${esc(x.product)}</td>${pfCvCells(x, "sku")}</tr>`).join("") : "");
+      <td style="max-width:260px">${esc(x.product)}</td>${pfCvAdsTd(S.pfCvAsinAds[x.asin] || 0)}${pfCvCells(x, "sku")}</tr>`).join("") : "");
 }
-const pfCvTotal = (rows) => ({ actual: Object.fromEntries(PF_CROSS.map(([k]) => [k, rows.reduce((a, r) => a + (r.actual[k] || 0), 0)])) });
+const pfCvTotal = (rows) => ({ ads: rows.reduce((a, r) => a + (S.pfCvPlAds[r.pl] || 0), 0),
+  actual: Object.fromEntries(PF_CROSS.map(([k]) => [k, rows.reduce((a, r) => a + (r.actual[k] || 0), 0)])) });
 function pfConverted() {
   const d = S.pf, tot = S.pfTot || {};
   if (!d.converted) return `<div class="card"><h2>Converted product</h2><div class="empty">Chưa có file Converted product – thêm ở “Chạy dữ liệu” để xem cross-sale / halo.</div></div>`;
   const rows = pfCvBy((tot.pl || {}).rows || []), skus = {};
   for (const x of (tot.sku || {}).rows || []) (skus[x.pl] ||= []).push(x);
+  S.pfCvAsinAds = {};
+  for (const c of d.campaigns || []) for (const x of c.skus || []) S.pfCvAsinAds[x.asin] = (S.pfCvAsinAds[x.asin] || 0) + (x.nmv || 0);
+  S.pfCvPlAds = Object.fromEntries(Object.entries(skus).map(([pl, xs]) => [pl, xs.reduce((a, x) => a + (S.pfCvAsinAds[x.asin] || 0), 0)]));
   S.pfCvRows = rows;
-  const heads = "<th>Product line / SKU</th><th>Product name</th>" + PF_CROSS.map(([, label]) => `<th class="n">${label}</th>`).join("");
+  const heads = "<th>Product line / SKU</th><th>Product name</th><th class=\"n\">Ads NMV</th>" + PF_CROSS.map(([, label]) => `<th class="n">${label}</th>`).join("");
   return `<div class="card"><h2>Converted product${S.pfFilterNote || ""}</h2>
     <div class="tbl" style="max-height:520px"><table data-cvtot="pl" data-fz="1"><thead><tr>${heads}</tr></thead>
-    <tbody>${rows.map((r, i) => pfCvRow(r, i, pfCvBy(skus[r.pl] || []))).join("") || `<tr><td colspan="6" class="muted">Không có dữ liệu</td></tr>`}</tbody>
+    <tbody>${rows.map((r, i) => pfCvRow(r, i, pfCvBy(skus[r.pl] || []))).join("") || `<tr><td colspan="7" class="muted">Không có dữ liệu</td></tr>`}</tbody>
     <tfoot>${pfCvRow(pfCvTotal(rows), null)}</tfoot></table></div>
-    <p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. Bấm dòng Product line để xem các SKU. Dòng Product line chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính); dòng SKU tính mọi doanh số sang SKU khác, nên cộng các SKU có thể lớn hơn dòng PL. ${PF_CROSS_HINT}.</p>
-    ${pfSrc([["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`;
+    <p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. Bấm dòng Product line để xem các SKU. Dòng Product line chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính); dòng SKU tính mọi doanh số sang SKU khác, nên cộng các SKU có thể lớn hơn dòng PL. Ads NMV lấy theo bảng Campaign (ads_camp): SKU = tổng Ads NMV của SKU đó trên mọi campaign, Product line = cộng các SKU. ${PF_CROSS_HINT}.</p>
+    ${pfSrc([["Ads NMV (ads_camp) đến", d.ads_last], ["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`;
 }
 function pfCvTotRedraw(t, vis) {  // the Tổng row follows the column filters, like the PL / SKU tables
   t.tFoot.innerHTML = pfCvRow(pfCvTotal(vis.map((g) => (S.pfCvRows || [])[g[0].dataset.i]).filter(Boolean)), null);
