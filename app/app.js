@@ -1989,6 +1989,9 @@ function drawPfListing() {
 }
 function renderPerf() {
   const d = S.pf, t = d.summary, gone = t.campaign_gone ?? t.time_gone;
+  // Only the tab on screen gets its tables: Performance Review and Ads Performance each hold thousands of rows, so
+  // building both doubled the page's memory and render time. go() renders the other one when it's opened.
+  const onPf = $("#perf").classList.contains("on"), onAd = $("#ads").classList.contains("on");
   $("#pf-sub").textContent = `${ddmm(d.filters.start)} – ${ddmm(d.filters.end)}/${d.filters.end.slice(0, 4)} · thực tế theo khung thời gian, target của tháng · PIC ${pfPicLabel()}`;
   const tile = (lbl, val, sub = "") => `<div class="card kpi"><div class="lbl">${lbl}</div><div class="val num">${val}</div>${sub ? `<div class="muted" style="font-size:12px">${sub}</div>` : ""}</div>`;
   const hp = pfHidden("pl"), hs = pfHidden("sku");
@@ -1996,10 +1999,10 @@ function renderPerf() {
   const plList = pfSort(d.pls.filter((r) => !S.pfSku.length || d.skus.some((s) => s.pl === r.pl && pfSkuOn(s.asin))), "pl");
   const skuList = pfSort(d.skus.filter((r) => pfSkuOn(r.asin)), "sku");
   S.pfTot = { pl: { rows: plList, gone, hide: hp }, sku: { rows: skuList, gone, hide: hs } };
-  const pls = plList.map((r, i) => pfWideRow(r, `<td><div class="pf-name" title="${esc(r.pl)}"><b>${esc(r.pl)}</b></div></td>`, gone, pfCells([
+  const pls = !onPf ? "" : plList.map((r, i) => pfWideRow(r, `<td><div class="pf-name" title="${esc(r.pl)}"><b>${esc(r.pl)}</b></div></td>`, gone, pfCells([
     ["action", `<td>${r.action ? `<span class="sev ${PF_TONE[actionColor(r.action, r.sev)] || "pf-neutral"}">${esc(short(r.action))}</span>` : '<span class="muted">—</span>'}</td>`],
     ["reason", `<td class="reason"><div title="${esc(r.reason)}">${esc(r.reason || "—")}</div></td>`]], hp), hp, "pl", i)).join("");
-  const skuRows = skuList.map((r, i) => pfWideRow(r,
+  const skuRows = !onPf ? "" : skuList.map((r, i) => pfWideRow(r,
     `<td data-no-i18n style="white-space:nowrap"><b>${esc(r.sku)}</b><div class="muted" style="font-size:11px">${esc(r.asin)}</div></td>` + pfCells([
       ["pl", `<td><div class="pf-name" title="${esc(r.pl)}">${esc(r.pl)}</div></td>`], ["product", `<td style="max-width:220px">${esc(r.product)}</td>`],
       ["ineligible", `<td>${pfInelig(r.ineligible)}</td>`],
@@ -2007,10 +2010,10 @@ function renderPerf() {
   // Listed when the campaign has an ASIN matching every filter (PIC ∧ leader ∧ PL server-side, ∧ SKU here).
   const campList = pfSort(d.campaigns.filter((c) => (c.skus || []).some(pfCampSkuOn)), "camp");
   S.pfCampList = campList;
-  const camps = pfCampRows(campList);
+  const camps = onAd ? pfCampRows(campList) : "";
   const issues = (d.issue_days || []).filter((r) => pfSkuOn(r.asin));
   const lostSum = issues.reduce((a, r) => a + (r.est_gmv_lost || 0), 0);
-  const issueRows = issues.map((r) => `<tr><td class="num">${ddmm(r.date)}/${r.date.slice(0, 4)}</td>
+  const issueRows = !onPf ? "" : issues.map((r) => `<tr><td class="num">${ddmm(r.date)}/${r.date.slice(0, 4)}</td>
       <td data-no-i18n><b>${esc(r.sku)}</b><div class="muted" style="font-size:11px">${esc(r.asin)}</div></td><td>${esc(r.pl)}</td>
       <td><span class="sev MED">${esc(r.issue)}</span></td>
       <td class="n">${lostCell(r)}</td><td class="n">${r.count}</td></tr>`).join("");
@@ -2024,7 +2027,7 @@ function renderPerf() {
       ${tile("Ads Spend", money(t.spend), `${pct(t.spend_pct, 1)} target tháng (${money(t.spend_target)})`)}
       ${tile("Ads NMV", money(t.ads_nmv))}${tile("ACOS", pct(t.acos, 1))}${tile("TACOS", pct(t.tacos, 1), `target ${pct(t.tacos_target, 1)} (Ads Spend target ÷ GMV target)`)}${tile("%Ads RS / Total", pct(t.ads_rs_share, 1))}
     </div>`;
-  $("#pf-body").innerHTML = layoutHtml("perf", {
+  $("#pf-body").innerHTML = !onPf ? "" : layoutHtml("perf", {
     insight: pfInsight(d),
     today: pfToday(d.today, d.history_days, d.days),
     listing: d.listing ? pfListing(d.listing) : "",  // only with exactly one SKU filtered
@@ -2047,7 +2050,7 @@ function renderPerf() {
       <tbody>${issueRows || '<tr><td colspan="6" class="muted" style="text-align:center">Không có listing issue trong khung thời gian</td></tr>'}</tbody></table></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Tổng est GMV lost: <b class="num" data-xf-sum="4">${money(lostSum)}</b> · lịch sử listing lưu ${d.history_days || 0}/30 ngày gần nhất (mỗi lần chạy lưu 1 ngày) · ${LOST_FORMULA}.</p></div>` });
   $("#ad-sub").textContent = $("#pf-sub").textContent;
-  $("#ad-body").innerHTML = `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
+  $("#ad-body").innerHTML = !onAd ? "" : `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
       <span id="pf-ads-st" class="muted" style="font-size:12px">${pfAdsHead()}</span>
       <input type="search" id="pf-camp-q" placeholder="Tìm campaign / SKU / ASIN…" aria-label="Tìm" value="${esc(S.pfCampQ)}" style="max-width:260px"></div><div class="tbl" style="max-height:520px"><table>
       <thead><tr><th></th><th class="ads-col" title="Trạng thái trên Ads (ads.yes4all.com) – bấm để bật/tắt">On/Off</th>${pfTh("Campaign name", "campaign", "camp")}<th class="n ads-bud-col" title="Budget trên Ads (ads.yes4all.com) – bấm để sửa">Budget</th>${pfTh("Ads Spend", "spend", "camp", "n")}${pfTh("Ads NMV", "nmv", "camp", "n")}${pfTh("Ads Order", "orders", "camp", "n")}${pfTh("ACOS", "acos", "camp", "n")}${pfTh("Clicks", "clicks", "camp", "n")}${pfTh("CPC", "cpc", "camp", "n")}${d.converted ? pfTh("Cross-sale NMV", "cross_nmv", "camp", "n") + pfTh("Cross-sale RS", "cross_rs", "camp", "n") : ""}${pfTh("Trend Spend L7D", "trend_spend", "camp", "n")}${pfTh("Trend ACOS L7D", "trend_acos", "camp", "n")}${pfTh("Last action", "last_action", "camp")}${pfTh("Alert", "alert", "camp")}</tr></thead>
@@ -2056,8 +2059,7 @@ function renderPerf() {
     <div id="pf-cv" style="margin-top:12px">${pfConverted()}</div>`;
   pfCampFilter();
   if (!S.ads.tried) { S.ads.tried = true; adsLoad(false); }  // saved Ads session only – never pops a login by itself
-  drawPerfCharts();
-  drawPfListing();
+  if (onPf) { drawPerfCharts(); drawPfListing(); }
 }
 // Converted product table (Ads Performance): one row per Product line, ▸ opens its SKUs (performance.cross_halo: same
 // timeframe as the PL / SKU tables; a PL row counts only sales between two PLs, a SKU row every sale to another SKU).
