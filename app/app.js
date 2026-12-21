@@ -1887,7 +1887,7 @@ function pfPush(p) {
       <td class="n">${r1(r.cur)}</td><td class="n">${r1(r.need)}</td>
       <td>${pfPushStatus(r, h)}</td><td class="n">${pfPushIncoming(r.incoming)}</td>
       <td class="n">${r1(r.max)}</td><td>${num(r.headroom) ? `<span class="pf-ach ok">+${Math.round(r.headroom * 100)}%</span>` : '<span class="muted">—</span>'}</td>
-      <td class="n">${n0(r.stock)}</td><td class="n"${num(r.end_stock) && r.end_stock < 0 ? ' style="color:var(--high)"' : ""}>${n0(r.end_stock)}</td>
+      <td class="n">${n0(r.stock)}</td><td class="n">${pfStock((r.incoming || {}).ds)}</td><td class="n">${pfStock((r.incoming || {}).di)}</td><td class="n"${num(r.end_stock) && r.end_stock < 0 ? ' style="color:var(--high)"' : ""}>${n0(r.end_stock)}</td>
       <td class="n"><b>${num(r.gmv_gain) ? money(r.gmv_gain) : "—"}</b></td></tr>`).join("");
   const sel = `<select id="pf-push-min" aria-label="Dư địa tối thiểu" style="width:auto">${PF_PUSH_MIN.map(([v, l]) => `<option value="${v}" ${v === pick || (min !== null && v !== "all" && Number(v) === min) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const open = store("pfPushOpen") !== "0";
@@ -1895,11 +1895,11 @@ function pfPush(p) {
       <h2 style="margin:0">Tồn kho & dư địa push – tới ${h}</h2>
       <span class="pf-ach ok" style="width:auto"><span class="num" data-no-i18n>${rows.length}</span> SKU${outs ? ` · <span class="num" data-no-i18n>${outs}</span> sắp hết hàng` : ""} · <span class="num" data-no-i18n>+${money(gain)}</span> GMV T<span data-no-i18n>${p.month}</span> tiềm năng</span></summary>
     <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><span class="muted" style="font-size:13px;white-space:nowrap">Dư địa tối thiểu</span>${sel}</div>
-    <p class="muted" style="font-size:12px;margin:0 0 8px">Tốc độ tối đa = mức bán/ngày cao nhất từ nay tới cuối tháng mà tồn + hàng về vẫn đủ đến ${h}. “Nếu bán đủ target” = bán mức cần/ngày (không thấp hơn tốc độ hiện tại) tới cuối tháng, từ tháng sau quay về tốc độ hiện tại; SKU sẽ hết hàng hiện màu đỏ với ngày còn đủ bán. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (file Inventory, cột W–AV); “Delay incoming” = tuần về gần nhất bị lùi so với lần dữ liệu trước. SKU sắp hết hàng xếp lên đầu (hết sớm nhất trước), sau đó SKU chậm tiến độ.</p>
+    <p class="muted" style="font-size:12px;margin:0 0 8px">Tốc độ tối đa = mức bán/ngày cao nhất từ nay tới cuối tháng mà tồn + hàng về vẫn đủ đến ${h}. “Nếu bán đủ target” = bán mức cần/ngày (không thấp hơn tốc độ hiện tại) tới cuối tháng, từ tháng sau quay về tốc độ hiện tại; SKU sẽ hết hàng hiện màu đỏ với ngày còn đủ bán. GMV tiềm năng = (tối đa − hiện tại) × số ngày còn lại của tháng × ASP, là trần theo tồn kho, không phải dự báo nhu cầu. Hàng về tính vào ngày cuối của tuần về (Incoming tracker: W+0…W+15 của Y4A + AMZ, không tính hàng Delayed; file USA Inventory Y4A-AMZ: cột W–AV); “Delay incoming” = tuần về gần nhất bị lùi so với lần dữ liệu trước. SKU sắp hết hàng xếp lên đầu (hết sớm nhất trước), sau đó SKU chậm tiến độ.</p>
     ${p.note || !rows.length ? `<p class="muted">${esc(p.note || "Không có SKU")}</p>` : `<div class="tbl" style="max-height:420px"><table>
       <thead><tr><th>SKU</th><th>Sản phẩm</th><th>PIC</th><th title="GMV tháng ÷ target GMV tháng; đỏ = thấp hơn thời gian đã qua">% GMV</th><th class="n">Bán/ngày hiện tại</th>
         <th class="n">Cần/ngày để đạt target</th><th>Nếu bán đủ target thì hết hàng</th><th class="n">Incoming gần nhất</th><th class="n">Tối đa/ngày</th><th>Dư địa</th>
-        <th class="n">Total on hand</th><th class="n">Tồn dự kiến ${h}</th><th class="n">+GMV T<span data-no-i18n>${p.month}</span> tiềm năng</th></tr></thead>
+        <th class="n">Total on hand</th><th class="n" title="Y4A_Incoming_pivot › W+0 (hàng về tuần này)">Incoming DS W+0</th><th class="n" title="AMZ_incoming_pivot › W+0 (hàng về tuần này)">Incoming DI W+0</th><th class="n">Tồn dự kiến ${h}</th><th class="n">+GMV T<span data-no-i18n>${p.month}</span> tiềm năng</th></tr></thead>
       <tbody>${body}</tbody></table></div>`}</details></div>`;
 }
 document.addEventListener("change", (e) => {
@@ -3281,7 +3281,8 @@ function renderHourly() {
       hrTav("mpl", d.month_tbl.pls, plTav, d.gone_month, "Không có dữ liệu") + legend(d.gone_month) +
       `<p class="muted" style="font-size:12px;margin:4px 0 0">Actual tháng = raw_sso_us (theo ngày) đến ${d.raw_last ? ddmm(d.raw_last) : "—"} + file hourly các ngày sau (ngày ${ddmm(last.date)} luôn lấy từ file hourly).</p>`),
     "h-msku": card(`Target & actual cả tháng ${d.month} · SKU${note}`, hrTav("msku", d.month_tbl.skus,
-      [...skuTav, ["Current stock", (r) => pfStock(r.stock), "n"], ["Ineligible status", (r) => pfInelig(r.ineligible)]], d.gone_month, "Không có SKU")),
+      [...skuTav, ["Current stock", (r) => pfStock(r.stock), "n"], ["Incoming DS W+0", (r) => pfStock((r.incoming || {}).ds), "n"],
+        ["Incoming DI W+0", (r) => pfStock((r.incoming || {}).di), "n"], ["Ineligible status", (r) => pfInelig(r.ineligible)]], d.gone_month, "Không có SKU")),
   });
   for (const table of ["sku", "pl"]) hrFilterRows(table);
   drawHourCharts(d);
