@@ -1109,6 +1109,8 @@ window.I18N_EN = {
 "Không có campaign": "No campaigns",
 "lọc theo": "filtered by",
 "lần đổi": "changes",
+"Ngày đổi status:": "Status changed on:",
+"Không đổi status trong tháng": "No status change this month",
 "ngày ineligible": "days ineligible",
 "%Achieve tô đỏ khi GMV/RS chậm hơn": "%Achieve is red when GMV/RS is behind",
 "(campaign gone) quá 10%, hoặc spend/TACOS vượt mức tương ứng.": "(campaign gone) by more than 10%, or spend/TACOS is ahead by as much.",
