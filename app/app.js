@@ -14,7 +14,7 @@ const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
 const short = (label) => String(label || "").split(" – ")[0];
 const SEV = { HIGH: 0, MED: 1, LOW: 2, "": 3 };
 const ALL_PIC = "__ALL__";
-const ROLE_NAME = { tracker: "Data (raw_sso_us, Product Info, KPI, ads_camp, Listing Issue…)", ads: "Ads by Campaign (ads_camp)", activity: "Activity Log", logic: "Logic", defind: "Defind", converted: "Converted product (cross sale · halo effect)" };
+const ROLE_NAME = { tracker: "Data (raw_sso_us, Product Info, KPI, ads_camp, Listing Issue…)", ads: "Ads by Campaign (ads_camp)", activity: "Activity Log", logic: "Logic", defind: "Defind", converted: "Converted product (cross sale · halo effect)", targeting: "Targeting (Amazon Ads)" };
 
 let api = null;
 // Web viewer (PWA, web/shim.js): the same page in a browser, for reading reports only – everyone is a reader there.
@@ -214,7 +214,7 @@ function slot(role) {
   const name = r ? (synced.length ? r.path.split(/[\\/]/).pop() : r.name) : role === "activity" ? "Activity Log" : ROLE_NAME[role];
   const what = synced.length ? "Product Info · KPI · Summary (nhập tay)" : role === "activity" ? "Activity Log – tự lấy từ Ads khi Chạy" : ROLE_NAME[role];
   const ok = (r && !noAds) || auto;
-  const optional = role === "converted" && !r;  // not needed to run: only the cross sale / halo columns
+  const optional = (role === "converted" || role === "targeting") && !r;  // not needed to run: cross sale / halo, Targeting section
   return `<div class="slot ${r ? "clickable" : ""}" ${r ? `role="button" tabindex="0" data-slot="${role}" aria-label="Xem chi tiết ${esc(name)}"` : ""}>
     <svg class="i" aria-hidden="true"><use href="#file"/></svg><div style="min-width:0"><div class="name" data-no-i18n>${esc(name)}</div>
     <div class="meta">${esc(what)}${r ? ` · ${r.size_mb ? r.size_mb : "<0.1"} MB` : role === "activity" ? "" : " · Chưa có file"}</div>
@@ -248,7 +248,7 @@ async function openFileDetail(role) {
 }
 function renderSlots() {
   const ro = S.roles || {};
-  $("#slots-data").innerHTML = ["tracker", "activity", "converted"].map(slot).join("");
+  $("#slots-data").innerHTML = ["tracker", "activity", "converted", "targeting"].map(slot).join("");
   $("#slots-setting").innerHTML = slot("logic");
   $("#run-btn").disabled = !!S.detecting || !S.roles || ROLES.some((role) => role !== "activity" && !S.roles[role]);  // Chạy fetches it
   for (const id of ["#pick", "#pick-files"]) $(id).disabled = !!S.detecting;
@@ -2060,16 +2060,18 @@ function renderPerf() {
       <tbody>${issueRows || '<tr><td colspan="6" class="muted" style="text-align:center">Không có listing issue trong khung thời gian</td></tr>'}</tbody></table></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Tổng est GMV lost: <b class="num" data-xf-sum="4">${money(lostSum)}</b> · lịch sử listing lưu ${d.history_days || 0}/30 ngày gần nhất (mỗi lần chạy lưu 1 ngày) · ${LOST_FORMULA}.</p></div>` });
   $("#ad-sub").textContent = $("#pf-sub").textContent;
-  $("#ad-body").innerHTML = !onAd ? "" : `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
+  $("#ad-body").innerHTML = !onAd ? "" : layoutHtml("ads", { camp: `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1">Campaign${plNote}${skuNote} <span class="td-n" id="pf-camp-n" data-no-i18n></span></h2>
       <span id="pf-ads-st" class="muted" style="font-size:12px">${pfAdsHead()}</span>
       <input type="search" id="pf-camp-q" placeholder="Tìm campaign / SKU / ASIN…" aria-label="Tìm" value="${esc(S.pfCampQ)}" style="max-width:260px"></div><div class="tbl" style="max-height:520px"><table>
       <thead><tr><th></th><th class="ads-col" title="Trạng thái trên Ads (ads.yes4all.com) – bấm để bật/tắt">On/Off</th>${pfTh("Campaign name", "campaign", "camp")}<th class="n ads-bud-col" title="Budget trên Ads (ads.yes4all.com) – bấm để sửa">Budget</th>${pfTh("Ads Spend", "spend", "camp", "n")}${pfTh("Ads NMV", "nmv", "camp", "n")}${pfTh("Ads Order", "orders", "camp", "n")}${pfTh("ACOS", "acos", "camp", "n")}${pfTh("Clicks", "clicks", "camp", "n")}${pfTh("CPC", "cpc", "camp", "n")}${d.converted ? pfTh("Cross-sale NMV", "cross_nmv", "camp", "n") + pfTh("Cross-sale RS", "cross_rs", "camp", "n") : ""}${pfTh("Trend Spend L7D", "trend_spend", "camp", "n")}${pfTh("Trend ACOS L7D", "trend_acos", "camp", "n")}${pfTh("Last action", "last_action", "camp")}${pfTh("Alert", "alert", "camp")}</tr></thead>
       <tbody id="pf-camp-body">${camps || `<tr><td colspan="${d.converted ? 16 : 14}" class="muted">Không có campaign</td></tr>`}</tbody></table></div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">Data ads_camp đến <b class="num">${d.ads_last ? `${ddmm(d.ads_last)}/${d.ads_last.slice(0, 4)}` : "—"}</b> · Bấm dòng campaign để xem chi tiết theo SKU & ASIN.${d.converted ? `<br>${PF_CROSS_NOTE} – đến <b class="num">${d.converted_last ? `${ddmm(d.converted_last)}/${d.converted_last.slice(0, 4)}` : "—"}</b>. ${PF_CAMP_CROSS_HINT}.` : ""}</p></div>
-    <div id="pf-cv" style="margin-top:12px">${pfConverted()}</div>`;
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Data ads_camp đến <b class="num">${d.ads_last ? `${ddmm(d.ads_last)}/${d.ads_last.slice(0, 4)}` : "—"}</b> · Bấm dòng campaign để xem chi tiết theo SKU & ASIN.${d.converted ? `<br>${PF_CROSS_NOTE} – đến <b class="num">${d.converted_last ? `${ddmm(d.converted_last)}/${d.converted_last.slice(0, 4)}` : "—"}</b>. ${PF_CAMP_CROSS_HINT}.` : ""}</p></div>`,
+    cv: `<div id="pf-cv">${pfConverted()}</div>`, cm: `<div id="pf-cm">${pfCampMap()}</div>`, ...pfTgWidgets() });
+  if (onAd) cmRenderTree();
   pfCampFilter();
   if (!S.ads.tried) { S.ads.tried = true; adsLoad(false); }  // saved Ads session only – never pops a login by itself
   if (onPf) { drawPerfCharts(); drawPfListing(); }
+  if (onAd) drawTargetingCharts();
 }
 // Converted product table (Ads Performance): one row per Product line, ▸ opens its SKUs (performance.cross_halo: same
 // timeframe as the PL / SKU tables; a PL row counts only sales between two PLs, a SKU row every sale to another SKU).
@@ -2106,8 +2108,282 @@ function pfConverted() {
     <p class="muted" style="font-size:12px;margin:6px 0 0">${PF_CROSS_NOTE}. Bấm dòng Product line để xem các SKU. Dòng Product line chỉ tính doanh số giữa hai PL khác nhau (bán trong cùng PL không tính); dòng SKU tính mọi doanh số sang SKU khác, nên cộng các SKU có thể lớn hơn dòng PL. Ads NMV lấy theo bảng Campaign (ads_camp): SKU = tổng Ads NMV của SKU đó trên mọi campaign, Product line = cộng các SKU. ${PF_CROSS_HINT}.</p>
     ${pfSrc([["Ads NMV (ads_camp) đến", d.ads_last], ["Cross-sale / Halo (Converted) đến", (d.days || {}).converted]])}</div>`;
 }
+// Targeting (Ads Performance): the Amazon Ads Targeting report (performance.targeting / targeting.py), PIC ∧ Sales
+// Leader ∧ Product line ∧ SKU (server side), over the page's timeframe when the report is dated (a Daily report) and
+// against the same number of days before it. Group = Campaign Type + Targeting Type (SP KW, SB PT…) from the mapped
+// columns. Widgets (WIDGETS.ads "tg-*"): overview, share by group, each group by day (spend, sales, ACOS – one measure
+// per chart, never two axes), this period vs the one before, the detail panel, the breakdown tables, targets to act on.
+const PF_TG_LISTS = [
+  ["no_sale", "Tốn tiền, chưa ra đơn", "Target có spend nhưng 0 đơn – cân nhắc giảm bid, pause hoặc negative."],
+  ["high_acos", "ACOS cao", "Target có đơn nhưng ACOS cao hơn {k}× ACOS chung – cân nhắc giảm bid."],
+  ["scale", "Hiệu quả – nên scale", "Target từ {n} đơn trở lên với ACOS ≤ ACOS chung – cân nhắc tăng bid / budget."],
+];
+S.pfTgList = S.pfTgList || "no_sale";
+const pfTgN = (v) => (num(v) ? Math.round(v).toLocaleString("en-US") : "—");
+const pfTgAmt = (v) => (num(v) && Math.abs(v) >= 1000 ? money(v) : pfTgMoney2(v));  // cents only on small amounts
+const pfTgMoney2 = (v) => (num(v) ? "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const pfTgCells = (r) => `<td class="n">${pfTgN(r.impr)}</td><td class="n">${pfTgN(r.clicks)}</td><td class="n">${pct(r.ctr, 2)}</td>
+  <td class="n">${pfTgMoney2(r.cpc)}</td><td class="n">${money(r.spend)}</td><td class="n">${pfTgN(r.orders)}</td><td class="n">${money(r.sales)}</td>
+  <td class="n">${pct(r.cvr, 1)}</td><td class="n"><b>${pct(r.acos, 1)}</b></td><td class="n">${pct(r.ntb, 0)}</td>`;
+const PF_TG_HEAD = `<th class="n">Impr.</th><th class="n">Clicks</th><th class="n">CTR</th><th class="n">CPC</th><th class="n">Spend</th>
+  <th class="n">Đơn</th><th class="n">Sales</th><th class="n" title="Đơn ÷ clicks">CVR</th><th class="n">ACOS</th><th class="n" title="Sales new-to-brand ÷ Sales (chỉ Sponsor Brand có số new-to-brand)">NTB</th>`;
+const pfTgShare = (r) => `<td class="n">${pct(r.spend_share, 1)}</td><td class="n">${pct(r.sales_share, 1)}</td>`;
+// a group keeps its colour whatever the filter shows (colour follows the group, never its rank)
+const PF_TG_GROUPS = ["SP KW", "SP PT", "SP Auto", "SB KW", "SB PT", "SD PT", "SD Auto"];
+const pfTgColor = (name, pal) => { const i = PF_TG_GROUPS.indexOf(name); return i >= 0 ? pal[i] : name.endsWith("Auto") ? pal[7] : cssVar("--muted"); };
+const pfTgRange = (a, b) => (a ? `${ddmm(a)}${b && b !== a ? `–${ddmm(b)}` : ""}/${(b || a).slice(0, 4)}` : "—");
+const pfTgHead = (title) => `<h2><span class="muted" style="font-weight:400">Targeting ·</span> ${title}${S.pfFilterNote || ""}</h2>`;
+// change vs the period before: % for amounts, percentage points for rates; good = green (lower is better for ACOS / CPC)
+// lowerBetter null = neither (spend): no colour
+function pfTgDelta(now, before, rate = false, lowerBetter = false) {
+  if (!num(now) || !num(before)) return '<span class="muted">—</span>';
+  const d = rate ? (now - before) * 100 : before ? now / before - 1 : null;
+  if (d === null || Math.abs(d) < (rate ? 0.05 : 0.0005)) return '<span class="muted">0</span>';
+  const good = lowerBetter ? d < 0 : d > 0;
+  return `<span style="color:var(${lowerBetter === null ? "--fg" : good ? "--ok" : "--high"})">${d > 0 ? "+" : "−"}${rate ? Math.abs(d).toFixed(1) + "pp" : pct(Math.abs(d), 1)}</span>`;
+}
+const PF_TG_GRADE = { good: ["✓ Tốt", "--ok"], fair: ["Trung bình", "--med"], poor: ["✗ Kém", "--high"], no_sale: ["Chưa ra đơn", "--high"] };
+const pfTgGrade = (k) => (PF_TG_GRADE[k] ? `<span style="color:var(${PF_TG_GRADE[k][1]});font-weight:600">${PF_TG_GRADE[k][0]}</span>` : '<span class="muted">—</span>');
+function pfTgWidgets() {
+  const g = S.pf && S.pf.targeting;
+  if (!g) return { "tg-kpi": `<div class="card"><h2>Targeting</h2><div class="empty">Chưa có file Targeting – thêm file báo cáo Targeting (Amazon Ads, đã map Campaign Type / Targeting Type / Match Type) ở “Chạy dữ liệu”.</div></div>` };
+  const t = g.total, p = g.prev_total, range = pfTgRange(g.start, g.end);
+  if (!t.targets) return { "tg-kpi": `<div class="card"><h2>Targeting${S.pfFilterNote || ""}</h2><div class="empty">File Targeting (${esc(pfTgRange(g.file_start, g.file_end))}) không có target nào của các SKU đang lọc trong ${esc(range)}.</div></div>` };
+  const note = (text) => `<p class="muted" style="font-size:12px;margin:6px 0 0">${text}</p>`;
+  const prevNote = g.has_prev ? `so với <b class="num" data-no-i18n>${esc(pfTgRange(g.prev_start, g.prev_end))}</b>` : "chưa có số kỳ trước trong file";
+  const oneDay = g.file_days <= 1 ? note(`File Targeting chỉ có <b class="num" data-no-i18n>${esc(pfTgRange(g.file_start, g.file_end))}</b>${g.dated ? "" : " (tổng cả khoảng, không theo ngày)"} – xuất báo cáo Targeting với time unit <b>Daily</b> (có cột Date) nhiều ngày để xem theo ngày và so sánh với kỳ trước.`) : "";
+  const tile = (lbl, val, sub = "") => `<div class="card kpi"><div class="lbl">${lbl}</div><div class="val num">${val}</div>${sub ? `<div class="muted" style="font-size:12px">${sub}</div>` : ""}</div>`;
+  const vs = (k, rate, lower) => (p ? ` · ${pfTgDelta(t[k], p[k], rate, lower)}` : "");
+  const chart = (title, id, label, box, text = "") => `<div class="card">${pfTgHead(title)}<div class="chartbox" ${box}><canvas id="${id}" role="img" aria-label="${esc(label)}"></canvas></div>${text ? note(text) : ""}</div>`;
+  const ns = g.lists.no_sale, groups = g.groups.filter((x) => x.spend > 0 || x.sales > 0 || (x.prev && x.prev.spend > 0));
+  const typeRows = g.by_type.map((r) => `<tr><td>${esc(r.camp_type)}</td><td>${esc(r.tgt_type)}</td><td><b>${esc(r.match)}</b></td>${pfTgShare(r)}${pfTgCells(r)}</tr>`).join("");
+  const plRows = g.by_pl.map((r) => `<tr><td><b>${esc(r.pl)}</b></td>${pfTgShare(r)}${pfTgCells(r)}</tr>`).join("");
+  // this period vs the one before, per group
+  const cmp = (x, pr) => [["spend", false, null, money], ["sales", false, false, money], ["orders", false, false, pfTgN], ["acos", true, true, (v) => pct(v, 1)],
+    ["cvr", true, false, (v) => pct(v, 1)], ["cpc", false, true, pfTgMoney2]].map(([k, rate, lower, f]) =>
+    `<td class="n">${f(x[k])}</td><td class="n muted">${pr ? f(pr[k]) : "—"}</td><td class="n">${pr ? pfTgDelta(x[k], pr[k], rate, lower) : '<span class="muted">—</span>'}</td>`).join("");
+  const cmpHead = ["Spend", "Sales", "Đơn", "ACOS", "CVR", "CPC"].map((h) => `<th class="n" style="border-left:1px solid var(--border)">${h}</th><th class="n">Kỳ trước</th><th class="n">±</th>`).join("");
+  const dot = (name) => `<span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${pfTgColor(name, SERIES[isDark() ? "dark" : "light"])};margin-right:6px"></span>`;
+  // detail panel (like the SKU drill-down): the filtered scope's groups, verdict, and its best / burning targets
+  const scopeName = S.pfSku.length === 1 ? ((S.pf.skus || []).find((s) => s.asin === S.pfSku[0]) || {}).sku || S.pfSku[0]
+    : S.pfSku.length ? `${S.pfSku.length} SKU` : (S.pfPl || []).length === 1 ? S.pfPl[0] : (S.pfPl || []).length ? `${S.pfPl.length} Product line` : "Tất cả SKU đang xem";
+  const box = (title, rows, kind) => `<div class="card" style="padding:10px 12px"><h3 style="font-size:13px;margin:0 0 6px">${title}</h3>${rows.length ? `<table class="tg-mini" style="width:100%;font-size:12px"><tbody>${rows.map((x) =>
+    `<tr title="${esc(`${x.match} · ${x.campaigns} campaign · SKU ${x.skus.join(", ")}`)}"><td data-no-i18n style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.targeting || "—")}</td><td class="n">${pfTgAmt(x.spend)}</td><td class="n">${pfTgAmt(x.sales)}</td>
+      <td class="n">${kind === "burn" ? '<span style="color:var(--high)">—</span>' : `<span style="color:var(${x.acos <= g.bench_acos ? "--ok" : "--high"})">${pct(x.acos, 1)}</span>`}</td></tr>`).join("")}</tbody></table>` : '<div class="muted" style="font-size:12px">Không có.</div>'}</div>`;
+  const w = g.worst;
+  return {
+    "tg-kpi": `<div class="card">${pfTgHead("Tổng quan")}
+      <p class="muted" style="font-size:12px;margin:2px 0 0"><b class="num" data-no-i18n>${esc(range)}</b> ${prevNote} · Sales / đơn = tổng (không tách promoted / halo) · ACOS = Spend ÷ Sales.</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:8px 0 0">
+      ${tile("Spend", money(t.spend), `<span class="num">${pfTgN(t.targets)}</span> target${vs("spend", false, null)}`)}
+      ${tile("Sales", money(t.sales), `<span class="num">${pfTgN(t.orders)}</span> đơn · ROAS <span class="num">${num(t.roas) ? t.roas.toFixed(2) : "—"}</span>${vs("sales")}`)}
+      ${tile("ACOS", pct(t.acos, 1), `CVR <span class="num">${pct(t.cvr, 1)}</span> · CPC <span class="num">${pfTgMoney2(t.cpc)}</span>${vs("acos", true, true)}`)}
+      ${tile("CTR", pct(t.ctr, 2), `NTB sales (SB) <span class="num">${pct(t.ntb, 0)}</span>${vs("ctr", true)}`)}
+      ${tile("Spend chưa ra đơn", money(t.no_sale_spend), `<span class="num">${pct(t.spend ? t.no_sale_spend / t.spend : null, 0)}</span> spend · <span class="num">${pfTgN(ns.n)}</span> target`)}
+      ${tile("Target bật nhưng 0 impression", pfTgN(t.dark), "ENABLED – bid có thể quá thấp")}</div>
+      ${oneDay}${note(`File: <span data-no-i18n>${esc(g.file || "—")}</span> · nhóm = Campaign Type + Targeting Type (SP KW, SB PT…) · target = campaign + ad group + targeting + match type; target quảng cáo nhiều ASIN chỉ cộng các ASIN đang lọc.`)}</div>`,
+    "tg-share": chart("Tỷ trọng theo campaign & targeting type", "pf-tg-share", "Tỷ trọng spend, sales, đơn, clicks theo campaign & targeting type", 'style="height:240px"',
+      "Mỗi thanh = 100%: phần của từng nhóm trong Spend, Sales, Đơn và Clicks. Nhóm có phần Spend lớn hơn phần Sales = tiêu nhiều hơn doanh số mang về."),
+    "tg-d-spend": chart("Spend theo ngày · theo nhóm", "pf-tg-dspend", "Spend theo ngày của từng nhóm", 'style="height:280px"'),
+    "tg-d-sales": chart("Sales theo ngày · theo nhóm", "pf-tg-dsales", "Sales theo ngày của từng nhóm", 'style="height:280px"'),
+    "tg-d-acos": chart("ACOS theo ngày · theo nhóm", "pf-tg-dacos", "ACOS theo ngày của từng nhóm", 'style="height:280px"',
+      "Ngày nhóm không có sales thì không vẽ ACOS."),
+    "tg-compare": `<div class="card">${pfTgHead(`So sánh với kỳ trước <span class="muted" style="font-weight:400">· <span class="num" data-no-i18n>${esc(range)}</span> ${prevNote}</span>`)}
+      <div class="tbl" style="max-height:420px"><table><thead><tr><th>Nhóm</th><th class="n">% Spend</th>${cmpHead}</tr></thead>
+      <tbody>${groups.map((x) => `<tr><td style="white-space:nowrap">${dot(x.group)}<b data-no-i18n>${esc(x.group)}</b></td><td class="n">${pct(x.spend_share, 0)}</td>${cmp(x, x.prev)}</tr>`).join("")}</tbody>
+      <tfoot><tr style="font-weight:700"><td>Tổng</td><td class="n">100%</td>${cmp(t, p)}</tr></tfoot></table></div>
+      ${note("Kỳ trước = cùng số ngày ngay trước khung thời gian. ± tiền = % thay đổi; ± tỷ lệ (ACOS, CVR) = điểm phần trăm (pp). Xanh = tốt hơn (ACOS, CPC giảm là tốt).")}</div>`,
+    "tg-focus": `<div class="card">${pfTgHead(`Chi tiết: <span data-no-i18n>${esc(scopeName)}</span>`)}
+      <p class="muted" style="font-size:12px;margin:2px 0 8px"><b class="num" data-no-i18n>${esc(range)}</b> · theo bộ lọc Product line / SKU đang chọn · đánh giá so với ACOS chung <b class="num">${pct(g.bench_acos, 1)}</b> (PIC đang chọn, trước khi lọc Product line / SKU)</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
+        ${tile("Spend", pfTgAmt(t.spend))}${tile("Sales", pfTgAmt(t.sales))}${tile("Đơn", pfTgN(t.orders))}${tile("ACOS", pct(t.acos, 1))}${tile("CVR", pct(t.cvr, 1))}</div>
+      ${w ? `<p style="margin:10px 0 6px">${w.grade === "no_sale" ? "Chưa ra đơn" : "Kém nhất"}: <b data-no-i18n>${esc(w.group)}</b> (ACOS <span class="num">${pct(w.acos, 1)}</span>, <span class="num">${pfTgAmt(w.spend)}</span>).</p>` : ""}
+      <div class="tbl"><table><thead><tr><th>Nhóm</th><th class="n">Spend</th><th class="n">% Spend</th><th class="n">Sales</th><th class="n">Đơn</th><th class="n">ACOS</th><th class="n">CPC</th><th>Đánh giá</th></tr></thead>
+      <tbody>${groups.filter((x) => x.spend > 0 || x.sales > 0).map((x) => `<tr><td style="white-space:nowrap">${dot(x.group)}<b data-no-i18n>${esc(x.group)}</b></td><td class="n">${pfTgAmt(x.spend)}</td><td class="n">${pct(x.spend_share, 0)}</td>
+        <td class="n">${pfTgAmt(x.sales)}</td><td class="n">${pfTgN(x.orders)}</td><td class="n">${pct(x.acos, 1)}</td><td class="n">${pfTgMoney2(x.cpc)}</td><td>${pfTgGrade(x.grade)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px">
+        ${box("PT direct: ASIN target bán tốt nhất", g.focus.pt_asin)}${box("PT indirect: category tốt nhất", g.focus.pt_cat)}
+        ${box("Keyword tốt nhất", g.focus.kw)}${box("Đốt spend chưa ra đơn", g.focus.burn, "burn")}</div>
+      ${note(`Mỗi ô: targeting · spend · sales · ACOS (xanh ≤ ACOS chung). Cùng keyword / ASIN / category ở nhiều campaign được cộng lại. Đánh giá nhóm: Tốt = ACOS ≤ ACOS chung; Kém = ACOS > ${g.rules.high_acos}× ACOS chung; Chưa ra đơn = có spend, 0 đơn.`)}</div>`,
+    "tg-type": `<div class="card">${pfTgHead("Theo Campaign Type · Targeting Type · Match Type")}
+      <div class="tbl" style="max-height:420px"><table><thead><tr><th>Campaign Type</th><th>Targeting Type</th><th>Match Type</th><th class="n">% Spend</th><th class="n">% Sales</th>${PF_TG_HEAD}</tr></thead>
+      <tbody>${typeRows}</tbody><tfoot><tr style="font-weight:700"><td>Tổng</td><td></td><td></td><td class="n">100%</td><td class="n">100%</td>${pfTgCells(t)}</tr></tfoot></table></div></div>`,
+    "tg-pl": `<div class="card">${pfTgHead("Theo Product line")}
+      <div class="tbl" style="max-height:360px"><table><thead><tr><th>Product line</th><th class="n">% Spend</th><th class="n">% Sales</th>${PF_TG_HEAD}</tr></thead>
+      <tbody>${plRows || '<tr><td colspan="13" class="muted">Không có dữ liệu</td></tr>'}</tbody></table></div></div>`,
+    "tg-list": `<div id="pf-tg-list">${pfTgList(g)}</div>`,
+  };
+}
+function pfTgList(g) {  // the targets to act on: one of PF_TG_LISTS (chips), redrawn on its own
+  const pick = PF_TG_LISTS.find(([k]) => k === S.pfTgList) || PF_TG_LISTS[0];
+  const L = g.lists[pick[0]];
+  const listRows = L.rows.map((x) => `<tr><td data-no-i18n style="max-width:240px"><b>${esc(x.targeting || "—")}</b><div class="muted" style="font-size:11px">${esc(x.match)} · ${esc(x.status)}</div></td>
+      <td data-no-i18n style="max-width:280px"><div title="${esc(x.campaign)}">${esc(x.campaign)}</div><div class="muted" style="font-size:11px" title="${esc(x.ad_group)}">${esc(x.ad_group)}</div></td>
+      <td data-no-i18n style="max-width:160px"><div title="${esc(x.skus.join(", "))}">${esc(x.skus.slice(0, 3).join(", "))}${x.skus.length > 3 ? ` +${x.skus.length - 3}` : ""}</div></td>
+      <td class="n">${pfTgMoney2(x.bid)}</td>${pfTgCells(x)}</tr>`).join("");
+  const note = pick[2].replace("{k}", g.rules.high_acos).replace("{n}", g.rules.win_orders);
+  return `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${pfTgHead("Target cần xử lý")}
+      <div class="chips" role="radiogroup" aria-label="Danh sách target">${PF_TG_LISTS.map(([k, label]) => `<button type="button" data-tglist="${k}" aria-pressed="${k === pick[0]}">${label} <span class="num" data-no-i18n>(${pfTgN(g.lists[k].n)})</span></button>`).join("")}</div></div>
+    <p class="muted" style="font-size:12px;margin:0 0 6px">${note} <span class="num">${pfTgN(L.n)}</span> target · spend <b class="num">${money(L.spend)}</b> · sales <b class="num">${money(L.sales)}</b>${L.n > L.rows.length ? ` · hiện <span class="num">${L.rows.length}</span> target đầu` : ""}.</p>
+    <div class="tbl" style="max-height:480px"><table><thead><tr><th>Targeting</th><th>Campaign / Ad group</th><th>SKU</th><th class="n">Bid</th>${PF_TG_HEAD}</tr></thead>
+      <tbody>${listRows || '<tr><td colspan="14" class="muted">Không có target</td></tr>'}</tbody></table></div></div>`;
+}
+function drawTargetingCharts() {
+  const g = S.pf && S.pf.targeting;
+  if (!g || !g.total.targets) return;  // a chart the layout left out: drawChart skips its missing canvas
+  const t = g.total, pal = SERIES[isDark() ? "dark" : "light"], names = (g.group_names || []).filter((n) => g.groups.some((x) => x.group === n && (x.spend > 0 || x.sales > 0)));
+  const byName = Object.fromEntries(g.groups.map((x) => [x.group, x]));
+  const seg = { borderColor: cssVar("--card"), borderWidth: { left: 2, right: 2 }, borderSkipped: false };
+  // share: Spend / Sales / Orders / Clicks as 100% bars, a segment per group
+  const totals = { spend: t.spend, sales: t.sales, orders: t.orders, clicks: t.clicks };
+  const MEAS = [["spend", "Spend", money], ["sales", "Sales", money], ["orders", "Đơn", pfTgN], ["clicks", "Clicks", pfTgN]];
+  drawChart("pf-tg-share", { type: "bar", data: { labels: MEAS.map((m) => m[1]), datasets: names.map((n) => ({ label: n, backgroundColor: pfTgColor(n, pal), ...seg,
+      data: MEAS.map(([k]) => (totals[k] ? byName[n][k] / totals[k] : 0)) })) },
+    options: { indexAxis: "y", plugins: { tooltip: { callbacks: { label: (c) => { const [k, , f] = MEAS[c.dataIndex]; return `${c.dataset.label}: ${pct(c.raw, 1)} (${f(byName[c.dataset.label][k])})`; } } } },
+      scales: { x: { stacked: true, max: 1, ticks: { callback: (v) => pct(v) } }, y: { stacked: true, grid: { display: false } } } } });
+  // by day: one chart per measure (stacked bars for amounts, a line per group for ACOS)
+  const days = g.daily || [], labels = days.map((d) => ddmm(d.date));
+  const val = (d, n, k) => ((d.groups[n] || {})[k] || 0);
+  const stacked = (id, k) => drawChart(id, { type: "bar", data: { labels, datasets: names.map((n) => ({ label: n, backgroundColor: pfTgColor(n, pal), borderRadius: 2,
+      borderColor: cssVar("--card"), borderWidth: { top: 1 }, data: days.map((d) => val(d, n, k)) })) },
+    options: { interaction: { mode: "index", intersect: false }, plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${money(c.raw)}`,
+        footer: (items) => `Tổng: ${money(items.reduce((a, c) => a + c.raw, 0))}` } } },
+      scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { callback: (v) => "$" + v.toLocaleString("en-US") } } } } });
+  stacked("pf-tg-dspend", "spend");
+  stacked("pf-tg-dsales", "sales");
+  drawChart("pf-tg-dacos", { type: "line", data: { labels, datasets: names.map((n) => ({ label: n, borderColor: pfTgColor(n, pal), backgroundColor: pfTgColor(n, pal), borderWidth: 2, pointRadius: days.length > 1 ? 2 : 4, spanGaps: false,
+      data: days.map((d) => { const s = val(d, n, "sales"); return s ? val(d, n, "spend") / s : null; }) })) },
+    options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ACOS ${pct(c.raw, 1)}` } } },
+      scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: (v) => pct(v) } } } } });
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tglist]");
+  if (!b) return;
+  S.pfTgList = b.dataset.tglist;
+  const w = $("#pf-tg-list"), g = S.pf && S.pf.targeting;
+  if (w && g) w.innerHTML = pfTgList(g);
+});
 function pfCvTotRedraw(t, vis) {  // the Tổng row follows the column filters, like the PL / SKU tables
   t.tFoot.innerHTML = pfCvRow(pfCvTotal(vis.map((g) => (S.pfCvRows || [])[g[0].dataset.i]).filter(Boolean)), null);
+}
+// ------------------------------------------------------------------ Campaign structure map (Ads Performance)
+// From the Targeting file (performance.py "campmap", campmap.py): Product line › Campaign Type › Targeting Type ›
+// Match Type › Campaign › Ad group › Targeting. Rows come per (path, advertised ASIN), so the tree is built here and
+// follows the SKU filter and the search box; each node's +/− opens or closes the level after it.
+const CM_LEVELS = ["Product line", "Campaign Type", "Targeting Type", "Match Type", "Campaign", "Ad group", "Targeting"];
+const CM_COUNT = [[4, "campaign"], [4, "campaign"], [4, "campaign"], [4, "campaign"], [5, "ad group"], [6, "targeting"]];
+const CM_ORDER = { 1: ["Sponsor Product", "Sponsor Brand", "Sponsor Display"], 2: ["Auto", "Keyword", "Product Targeting"] };
+const CM_TONE = { "Sponsor Product": "var(--primary)", "Sponsor Brand": "var(--accent)", "Sponsor Display": "var(--ok)" };
+const CM_LEAVES = 25;  // targetings shown per ad group before “Xem thêm”
+const CM_SEP = "␟";
+S.cmOpen = S.cmOpen || null;  // node keys opened (null = not set yet: the default for the loaded data)
+S.cmMore = S.cmMore || {};  // ad group key → targetings shown
+S.cmQ = S.cmQ || "";
+S.cmShut = new Set();  // while searching every node is open: the ones closed by hand
+const cmMoney = (v) => (Math.abs(v) >= 1000 ? money(v) : "$" + (v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const cmAcos = (n) => (n.sales > 0 ? pct(n.spend / n.sales, 1) : n.spend > 0 ? "∞" : "—");
+function cmTree() {
+  const m = S.pf && S.pf.campmap;
+  if (!m) return null;
+  const q = S.cmQ.trim().toLowerCase(), t = m.text, root = { kids: new Map(), level: -1 };
+  for (const r of m.rows) {
+    if (!pfSkuOn(t[r[7]])) continue;
+    if (q && ![4, 5, 6].some((i) => t[r[i]].toLowerCase().includes(q))) continue;
+    let n = root, key = "";
+    for (let lv = 0; lv < 7; lv++) {
+      const label = t[r[lv]];
+      key = lv ? key + CM_SEP + label : label;
+      let k = n.kids.get(label);
+      if (!k) n.kids.set(label, k = { key, label, level: lv, kids: new Map(), spend: 0, sales: 0, orders: 0, clicks: 0, impressions: 0, paused: 1, names: [new Set(), new Set(), new Set()] });
+      k.spend += r[9]; k.sales += r[10]; k.orders += r[11]; k.clicks += r[12]; k.impressions += r[13];
+      k.paused = Math.min(k.paused, r[8]);
+      for (let i = 4; i < 7; i++) if (lv < i) k.names[i - 4].add(r.slice(4, i + 1).join("."));  // unique campaigns / ad groups / targetings below
+      n = k;
+    }
+  }
+  return root;
+}
+function cmSorted(n) {
+  const kids = [...n.kids.values()], order = CM_ORDER[n.level + 1];
+  const rank = (k) => (k.label === "Không xác định" ? 99 : order && order.includes(k.label) ? order.indexOf(k.label) : 50);
+  return kids.sort((a, b) => (order ? rank(a) - rank(b) : 0) || b.spend - a.spend || b.sales - a.sales || a.label.localeCompare(b.label));
+}
+function cmNode(n, open) {
+  const [li, what] = CM_COUNT[n.level] || [];
+  const cnt = what ? n.names[li - 4].size : 0;
+  const isOpen = n.kids.size && open(n);
+  const tone = n.level === 1 ? ` style="--cm-c:${CM_TONE[n.label] || "var(--muted)"}"` : "";
+  const leaf = n.level === 6;
+  const metrics = `<span>Spend <b class="num">${cmMoney(n.spend)}</b></span><span>Sales <b class="num">${cmMoney(n.sales)}</b></span><span>ACOS <b class="num">${cmAcos(n)}</b></span>`;
+  const head = `<div class="cm-n cm-l${n.level}${leaf && n.paused ? " cm-off" : ""}" title="${esc(CM_LEVELS[n.level] + ": " + n.label)}">
+    <div class="cm-h"><span class="cm-t" data-no-i18n>${esc(n.label)}</span>${leaf && n.paused ? '<span class="sev pf-neutral">PAUSED</span>' : ""}
+    ${n.kids.size ? `<button type="button" class="cm-tg" data-cmt="${esc(n.key)}" aria-expanded="${!!isOpen}" aria-label="${isOpen ? "Thu gọn" : "Mở"} ${esc(n.label)}">${isOpen ? "−" : "+"}</button>` : ""}</div>
+    ${n.level === 0 ? `<div class="cm-kv"><span>Spend<b class="num">${cmMoney(n.spend)}</b></span><span>Sales<b class="num">${cmMoney(n.sales)}</b></span><span>ACOS<b class="num">${cmAcos(n)}</b></span><span>ROAS<b class="num">${n.spend > 0 ? (n.sales / n.spend).toFixed(2) + "x" : "—"}</b></span></div>`
+      : `<div class="cm-m" data-no-i18n>${metrics}</div>`}
+    ${what ? `<div class="cm-c">${cnt.toLocaleString("en-US")} ${what}</div>` : leaf && n.clicks ? `<div class="cm-c num" data-no-i18n>${n.clicks} click · ${n.orders} order</div>` : ""}</div>`;
+  if (!isOpen) return `<div class="cm-br"${tone}>${head}</div>`;
+  let kids = cmSorted(n), more = "";
+  if (n.level === 5) {
+    const lim = S.cmMore[n.key] || CM_LEAVES;
+    if (kids.length > lim) more = `<div class="cm-br"><button type="button" class="btn sm" data-cmmore="${esc(n.key)}">Xem thêm</button><span class="muted cm-c" style="margin-left:6px">${kids.length - lim} targeting chưa hiện</span></div>`;
+    kids = kids.slice(0, lim);
+  }
+  return `<div class="cm-br"${tone}>${head}<div class="cm-kids">${kids.map((k) => cmNode(k, open)).join("")}${more}</div></div>`;
+}
+function cmRenderTree() {
+  const box = $("#pf-cm-tree");
+  if (!box) return;
+  const root = cmTree();
+  if (S.cmOpen === null) S.cmOpen = new Set(root.kids.size <= 3 ? [...root.kids.keys()] : []);
+  const q = S.cmQ.trim();
+  // searching opens every node down to the targetings that match (cut at CM_LEAVES per ad group, like any ad group)
+  const open = (n) => (q ? !S.cmShut.has(n.key) : S.cmOpen.has(n.key));
+  const tops = cmSorted(root);
+  const tot = tops.reduce((a, n) => ({ spend: a.spend + n.spend, sales: a.sales + n.sales }), { spend: 0, sales: 0 });
+  const camps = new Set(), adgs = new Set();
+  for (const n of tops) { n.names[0].forEach((x) => camps.add(x)); n.names[1].forEach((x) => adgs.add(x)); }
+  $("#pf-cm-sum").innerHTML = tops.length ? `${tops.length} product line · ${camps.size} campaign · ${adgs.size} ad group · <b class="num">${cmMoney(tot.spend)}</b> spend · <b class="num">${cmMoney(tot.sales)}</b> sales · ACOS <b class="num">${cmAcos(tot)}</b>` : "";
+  box.innerHTML = tops.length ? `<div class="cm-root">${tops.map((n) => cmNode(n, open)).join("")}</div>`
+    : `<div class="empty">Không có targeting khớp bộ lọc</div>`;
+}
+function cmOpenTo(level) {  // open every node above `level` (−1 = close all)
+  S.cmOpen = new Set();
+  const walk = (n) => { for (const k of n.kids.values()) if (k.level < level) { S.cmOpen.add(k.key); walk(k); } };
+  if (level >= 0) { const q = S.cmQ; S.cmQ = ""; walk(cmTree()); S.cmQ = q; }
+  cmRenderTree();
+}
+function pfCampMap() {
+  const d = S.pf, m = d.campmap;
+  if (!m) return `<div class="card"><h2>Sơ đồ campaign</h2><div class="empty">Chưa có file Targeting – thêm ở “Chạy dữ liệu” để xem sơ đồ campaign (Product line › Campaign Type › Targeting Type › Match Type › Campaign › Ad group › Targeting).</div></div>`;
+  const range = m.start ? (m.start === m.end ? pfDay(m.start) : `${pfDay(m.start)} – ${pfDay(m.end)}`) : "—";
+  return `<div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Sơ đồ campaign${S.pfFilterNote || ""}</h2>
+      <input type="search" id="pf-cm-q" placeholder="Tìm campaign / ad group / targeting…" aria-label="Tìm trong sơ đồ campaign" value="${esc(S.cmQ)}" style="max-width:260px">
+      <button type="button" class="btn sm" data-cmto="4">Mở đến Campaign</button><button type="button" class="btn sm" data-cmto="5">Mở đến Ad group</button><button type="button" class="btn sm" data-cmto="-1">Thu gọn</button></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 8px">${CM_LEVELS.join(" › ")} · <span id="pf-cm-sum"></span></p>
+    <div class="cm-wrap" id="pf-cm-tree"></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Data file Targeting ngày ${range} (không theo khung thời gian). Product line theo ASIN quảng cáo (Product Info): campaign quảng cáo ASIN của nhiều product line hiện dưới từng product line, chỉ với số liệu của các ASIN đó. Một campaign có nhiều match type (vd. Auto: close / loose / substitutes / complements) hiện dưới từng match type. ACOS = spend ÷ sales.</p></div>`;
+}
+let cmTimer = 0;
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "pf-cm-q") return;
+  S.cmQ = e.target.value;
+  S.cmShut = new Set();
+  clearTimeout(cmTimer);
+  cmTimer = setTimeout(cmRenderTree, 200);
+});
+function cmClick(e) {  // #ad-body clicks on the campaign map; true when handled
+  const tg = e.target.closest("[data-cmt]");
+  if (tg) {
+    const k = tg.dataset.cmt, set = S.cmQ.trim() ? S.cmShut : S.cmOpen;
+    set.has(k) ? set.delete(k) : set.add(k);
+    cmRenderTree();
+    return true;
+  }
+  const to = e.target.closest("[data-cmto]");
+  if (to) { cmOpenTo(Number(to.dataset.cmto)); return true; }
+  const more = e.target.closest("[data-cmmore]");
+  if (more) { const k = more.dataset.cmmore; S.cmMore[k] = (S.cmMore[k] || CM_LEAVES) + CM_LEAVES * 4; cmRenderTree(); return true; }
+  return false;
 }
 // Campaign table rows (head + SKU / ASIN children when expanded). Expand / collapse redraws only these rows, so the
 // page and the table keep their scroll position.
@@ -2407,6 +2683,7 @@ document.addEventListener("click", (e) => { for (const d of document.querySelect
 ["#pf-body", "#ad-body"].forEach((b) => $(b).addEventListener("click", (e) => {  // sort is handled by the Excel-style column menu (▾)
   const tab = e.target.closest("[data-td]");
   if (tab) { S.pfTodayTab = tab.dataset.td; renderPerf(); return; }
+  if (cmClick(e)) return;
   const cv = e.target.closest("tr[data-cvpl]");
   if (cv) {  // ▸ a Product line: show / hide its SKUs, keeping the table's scroll position
     const k = cv.dataset.cvpl, box = $("#pf-cv .tbl"), top = box ? box.scrollTop : 0;
@@ -3051,7 +3328,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "n") $("#pv").classList.toggle("notes");
 });
 // ------------------------------------------------------------------ customizable layouts
-// Results, Performance Review, Dashboard and Hourly render their cards as named widgets; layoutHtml() places them on a
+// Results, Performance Review, Ads Performance, Dashboard and Hourly render their cards as named widgets; layoutHtml() places them on a
 // 30-column grid in the user's order and width (settings.layouts). No saved layout = the original page.
 // Widget: [key, label, span of a 30-column row (10 = ⅓, 15 = ½, 30 = full …), shown by default]. Not-default ones are the extras.
 const WIDGETS = {
@@ -3069,13 +3346,20 @@ const WIDGETS = {
     ["h-pic", "Tóm tắt từng PIC theo giờ", 30, true], ["h-rpl", "Target & actual theo khung ngày · Product line", 30, true],
     ["h-rsku", "Target & actual theo khung ngày · SKU", 30, true], ["h-mpl", "Target & actual cả tháng · Product line", 30, true],
     ["h-msku", "Target & actual cả tháng · SKU", 30, true]],
+  ads: [["camp", "Bảng Campaign", 30, true], ["cm", "Sơ đồ campaign", 30, true], ["cv", "Bảng Converted product", 30, true],
+    ["tg-kpi", "Targeting · Tổng quan", 30, true], ["tg-share", "Targeting · Tỷ trọng theo campaign & targeting type", 30, true],
+    ["tg-d-spend", "Targeting · Spend theo ngày", 15, true], ["tg-d-sales", "Targeting · Sales theo ngày", 15, true],
+    ["tg-d-acos", "Targeting · ACOS theo ngày", 30, true], ["tg-compare", "Targeting · So sánh với kỳ trước", 30, true],
+    ["tg-focus", "Targeting · Chi tiết theo Product line / SKU", 30, true],
+    ["tg-type", "Targeting · Theo Campaign Type · Targeting Type · Match Type", 30, true], ["tg-pl", "Targeting · Theo Product line", 30, true],
+    ["tg-list", "Targeting · Target cần xử lý", 30, true]],
 };
-const PAGE_NAME = { results: "Kết quả", perf: "Performance Review", hourly: "Hourly" };
+const PAGE_NAME = { results: "Kết quả", perf: "Performance Review", ads: "Ads Performance", hourly: "Hourly" };
 const SPANS = [[10, "⅓"], [12, "⅖"], [15, "½"], [18, "⅗"], [20, "⅔"], [30, "Cả hàng"]];
 function defaultLayout(page) { return WIDGETS[page].filter((w) => w[3]).map(([key, , span]) => ({ key, span })); }
 // Default widgets added in an update ([page, key, the widget it follows]): a layout saved before gets them too, until
 // the user saves a layout again (the save records them in layouts.seen, so removing one sticks).
-const NEW_WIDGETS = [["results", "daily", ""], ["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"], ["hourly", "h-drvp", "h-drv"]];
+const NEW_WIDGETS = [["results", "daily", ""], ["perf", "listing", "today"], ["perf", "push", "sku"], ["hourly", "h-cpc", "h-c3"], ["hourly", "h-drv", "h-pl"], ["hourly", "h-drvp", "h-drv"], ["ads", "cm", "camp"]];
 function layoutOf(page) {
   const known = new Set(WIDGETS[page].map((w) => w[0])), saved = (S.layouts || {})[page];
   const ok = Array.isArray(saved) && saved.filter((w) => w && known.has(w.key) && SPANS.some(([n]) => n === w.span));
